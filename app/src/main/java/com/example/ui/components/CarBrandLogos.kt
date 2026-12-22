@@ -1,17 +1,17 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.Canvas
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
@@ -21,32 +21,35 @@ import com.example.R
 data class CarBrandOption(
     val id: String,
     val name: String,
-    val defaultSubtitle: String
+    val defaultSubtitle: String,
+    @DrawableRes val logoRes: Int,
+    val isMonochrome: Boolean = false
 )
 
 object CarBrandCatalog {
+    /** Alphabetically sorted car brands (AKCA CAR naturally comes first before Audi). */
     val brands: List<CarBrandOption> = listOf(
-        CarBrandOption("akca", "AKCA CAR", "İyi yolculuklar, güvenli sürüşler."),
-        CarBrandOption("togg", "Togg", "Akıllı yaşam alanı hazır."),
-        CarBrandOption("mercedes", "Mercedes", "En iyisi ya da hiçbiri."),
-        CarBrandOption("bmw", "BMW", "Sürüş keyfi başlıyor."),
-        CarBrandOption("audi", "Audi", "Teknoloji ile bir adım önde."),
-        CarBrandOption("vw", "Volkswagen", "Keyifli ve güvenli yolculuklar."),
-        CarBrandOption("toyota", "Toyota", "Her yolda güvenle."),
-        CarBrandOption("honda", "Honda", "Yolların enerjisi hazır."),
-        CarBrandOption("ford", "Ford", "Yola çıkmaya hazır."),
-        CarBrandOption("renault", "Renault", "Hayata tutkunla sür."),
-        CarBrandOption("fiat", "Fiat", "Şehir ve yol seni bekliyor."),
-        CarBrandOption("peugeot", "Peugeot", "Duyguların gücüyle."),
-        CarBrandOption("hyundai", "Hyundai", "Yeni yolculuk başlıyor."),
-        CarBrandOption("kia", "Kia", "İlham veren hareket."),
-        CarBrandOption("opel", "Opel", "Alman mühendisliği hazır."),
-        CarBrandOption("skoda", "Skoda", "Akıllı çözümlerle yolda."),
-        CarBrandOption("seat", "SEAT", "Enerjini yola yansıt."),
-        CarBrandOption("volvo", "Volvo", "Önce güvenlik, iyi sürüşler."),
-        CarBrandOption("tesla", "Tesla", "Elektrikli sürüş aktif."),
-        CarBrandOption("porsche", "Porsche", "Saf performans hazır."),
-        CarBrandOption("dacia", "Dacia", "Her koşula hazır.")
+        CarBrandOption("akca", "AKCA CAR", "İyi yolculuklar, güvenli sürüşler.", R.drawable.ic_akca_logo),
+        CarBrandOption("audi", "Audi", "Teknoloji ile bir adım önde.", R.drawable.brand_audi, isMonochrome = true),
+        CarBrandOption("bmw", "BMW", "Sürüş keyfi başlıyor.", R.drawable.brand_bmw),
+        CarBrandOption("dacia", "Dacia", "Her koşula hazır.", R.drawable.brand_dacia, isMonochrome = true),
+        CarBrandOption("fiat", "Fiat", "Şehir ve yol seni bekliyor.", R.drawable.brand_fiat, isMonochrome = true),
+        CarBrandOption("ford", "Ford", "Yola çıkmaya hazır.", R.drawable.brand_ford),
+        CarBrandOption("honda", "Honda", "Yolların enerjisi hazır.", R.drawable.brand_honda, isMonochrome = true),
+        CarBrandOption("hyundai", "Hyundai", "Yeni yolculuk başlıyor.", R.drawable.brand_hyundai, isMonochrome = true),
+        CarBrandOption("kia", "Kia", "İlham veren hareket.", R.drawable.brand_kia, isMonochrome = true),
+        CarBrandOption("mercedes", "Mercedes", "En iyisi ya da hiçbiri.", R.drawable.brand_mercedes),
+        CarBrandOption("opel", "Opel", "Alman mühendisliği hazır.", R.drawable.brand_opel, isMonochrome = true),
+        CarBrandOption("peugeot", "Peugeot", "Duyguların gücüyle.", R.drawable.brand_peugeot),
+        CarBrandOption("porsche", "Porsche", "Saf performans hazır.", R.drawable.brand_porsche),
+        CarBrandOption("renault", "Renault", "Hayata tutkunla sür.", R.drawable.brand_renault, isMonochrome = true),
+        CarBrandOption("seat", "SEAT", "Enerjini yola yansıt.", R.drawable.brand_seat, isMonochrome = true),
+        CarBrandOption("skoda", "Skoda", "Akıllı çözümlerle yolda.", R.drawable.brand_skoda),
+        CarBrandOption("tesla", "Tesla", "Elektrikli sürüş aktif.", R.drawable.brand_tesla),
+        CarBrandOption("togg", "Togg", "Akıllı yaşam alanı hazır.", R.drawable.brand_togg),
+        CarBrandOption("toyota", "Toyota", "Her yolda güvenle.", R.drawable.brand_toyota),
+        CarBrandOption("vw", "Volkswagen", "Keyifli ve güvenli yolculuklar.", R.drawable.brand_vw, isMonochrome = true),
+        CarBrandOption("volvo", "Volvo", "Önce güvenlik, iyi sürüşler.", R.drawable.brand_volvo, isMonochrome = true)
     )
 
     fun byId(id: String): CarBrandOption = brands.firstOrNull { it.id == id } ?: brands.first()
@@ -60,11 +63,12 @@ fun CarBrandLogoGraphic(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 18.dp
 ) {
-    if (brandId == "akca") {
+    val brand = CarBrandCatalog.byId(brandId)
+    if (brand.id == "akca") {
         Box(modifier = modifier.clip(RoundedCornerShape(cornerRadius))) {
             Image(
-                painter = painterResource(R.drawable.ic_akca_logo),
-                contentDescription = "AKCA CAR",
+                painter = painterResource(brand.logoRes),
+                contentDescription = brand.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
@@ -72,47 +76,20 @@ fun CarBrandLogoGraphic(
         return
     }
 
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val silverChrome = Brush.linearGradient(
-            colors = listOf(Color(0xFFFFFFFF), Color(0xFFE2E8F0), Color(0xFF94A3B8), Color(0xFFF1F5F9)),
-            start = Offset(0f, 0f),
-            end = Offset(w, h)
-        )
-        val crispFill = Brush.linearGradient(
-            colors = listOf(Color(0xFFFFFFFF), tint.copy(alpha = 0.96f)),
-            start = Offset(0f, 0f),
-            end = Offset(w, h)
-        )
-        val toggAccent = Brush.linearGradient(
-            colors = listOf(accent, Color(0xFF00D2FF)),
-            start = Offset(0f, 0f),
-            end = Offset(w, h)
-        )
+    // Apply dark tint on light backgrounds so white monochrome logos stay crisp and readable.
+    val colorFilter = if (brand.isMonochrome && tint.luminance() < 0.35f) {
+        ColorFilter.tint(Color(0xFF0F172A))
+    } else {
+        null
+    }
 
-        when (brandId) {
-            "renault" -> drawRenaultNouvelR(crispFill)
-            "mercedes" -> drawSvgPath24(CarBrandSvgPaths.MERCEDES, silverChrome, paddingFraction = 0.05f, fillType = PathFillType.EvenOdd)
-            "audi" -> drawSvgPath24(CarBrandSvgPaths.AUDI, silverChrome, paddingFraction = 0.02f, fillType = PathFillType.EvenOdd)
-            "tesla" -> drawSvgPath24(CarBrandSvgPaths.TESLA, silverChrome, paddingFraction = 0.06f, fillType = PathFillType.NonZero)
-            "hyundai" -> drawSvgPath24(CarBrandSvgPaths.HYUNDAI, silverChrome, paddingFraction = 0.03f, fillType = PathFillType.EvenOdd)
-            "volvo" -> drawSvgPath24(CarBrandSvgPaths.VOLVO, silverChrome, paddingFraction = 0.04f, fillType = PathFillType.EvenOdd)
-            "bmw" -> drawBmwRoundel(silverChrome)
-            "vw" -> drawVolkswagenEmblem(silverChrome)
-            "toyota" -> drawToyotaEmblem(silverChrome)
-            "honda" -> drawHondaEmblem(silverChrome)
-            "ford" -> drawFordEmblem(silverChrome)
-            "fiat" -> drawFiatEmblem(silverChrome)
-            "kia" -> drawKiaEmblem(crispFill)
-            "opel" -> drawOpelBlitz(silverChrome)
-            "dacia" -> drawDaciaLink(crispFill)
-            "togg" -> drawToggEmblem(toggAccent, silverChrome)
-            "seat" -> drawSeatEmblem(silverChrome)
-            "skoda" -> drawSkodaEmblem(silverChrome)
-            "peugeot" -> drawPeugeotCrest(silverChrome)
-            "porsche" -> drawPorscheCrest(silverChrome)
-            else -> drawRenaultNouvelR(crispFill)
-        }
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Image(
+            painter = painterResource(brand.logoRes),
+            contentDescription = brand.name,
+            contentScale = ContentScale.Fit,
+            colorFilter = colorFilter,
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }

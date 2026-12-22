@@ -267,7 +267,10 @@ fun BootSplashScreen(
                                     brandId = brand.id,
                                     tint = primaryText,
                                     accent = tokens.primary,
-                                    modifier = Modifier.size(emblemSize)
+                                    modifier = Modifier.size(
+                                        width = if (isWide) 260.dp else 228.dp,
+                                        height = if (isWide) 168.dp else 156.dp
+                                    )
                                 )
                             }
                             BootSplashMode.CUSTOM_IMAGE -> {

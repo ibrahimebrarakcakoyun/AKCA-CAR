@@ -204,9 +204,9 @@ fun BootSplashSettingsCard(
                                 ) {
                                     CarBrandLogoGraphic(
                                         brandId = brand.id,
-                                        tint = if (selected) tokens.primary else tokens.onSurface,
+                                        tint = if (tokens.isLight) Color(0xFF0F172A) else Color(0xFFF8FAFC),
                                         accent = tokens.primary,
-                                        modifier = Modifier.size(44.dp),
+                                        modifier = Modifier.size(width = 62.dp, height = 44.dp),
                                         cornerRadius = 10.dp
                                     )
                                     Text(
