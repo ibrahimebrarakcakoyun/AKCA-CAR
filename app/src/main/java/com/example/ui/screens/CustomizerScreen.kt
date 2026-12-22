@@ -111,6 +111,10 @@ fun CustomizerScreen(
     onDisableGps: () -> Unit,
     onVolumeSlider: (Float) -> Unit,
     onCheckUpdates: () -> Unit,
+    onCheckAppUpdate: () -> Unit,
+    onInstallAppUpdate: () -> Unit,
+    onRequestDefaultLauncher: () -> Unit,
+    onPreviewBootSplash: () -> Unit,
     onResetAll: () -> Unit
 ) {
     val tokens = LocalCockpitTokens.current
@@ -178,6 +182,10 @@ fun CustomizerScreen(
                 onVolumeSlider = onVolumeSlider,
                 onMutate = onMutate,
                 onCheckUpdates = onCheckUpdates,
+                onCheckAppUpdate = onCheckAppUpdate,
+                onInstallAppUpdate = onInstallAppUpdate,
+                onRequestDefaultLauncher = onRequestDefaultLauncher,
+                onPreviewBootSplash = onPreviewBootSplash,
                 onResetAll = onResetAll
             )
         }

@@ -2,6 +2,7 @@ package com.example.system
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,11 +10,13 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.media.AudioManager
-import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Looper
+import android.provider.Settings
 import android.view.KeyEvent
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import com.example.model.GpsTelemetry
 
 class GpsSpeedTracker(private val context: Context) {
@@ -207,7 +210,7 @@ class LocalAudioPlayer(private val context: Context) {
         release()
         try {
             val player = android.media.MediaPlayer().apply {
-                setDataSource(context, Uri.parse(uriString))
+                setDataSource(context, uriString.toUri())
                 setOnPreparedListener { mp ->
                     mp.start()
                     onPrepared(mp.duration.coerceAtLeast(0))
@@ -258,5 +261,44 @@ class LocalAudioPlayer(private val context: Context) {
             mediaPlayer?.release()
         }
         mediaPlayer = null
+    }
+}
+
+object DefaultLauncherHelper {
+    fun isDefaultLauncher(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = context.getSystemService(RoleManager::class.java)
+            if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                return roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+            }
+        }
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val resolved = context.packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        return resolved?.activityInfo?.packageName == context.packageName
+    }
+
+    fun buildRequestDefaultLauncherIntent(context: Context): Intent {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = context.getSystemService(RoleManager::class.java)
+            if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME) && !roleManager.isRoleHeld(RoleManager.ROLE_HOME)) {
+                return roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
+            }
+        }
+        return Intent(Settings.ACTION_HOME_SETTINGS)
+    }
+
+    fun openFallbackHomeSettings(context: Context) {
+        val opened = runCatching {
+            context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        }.getOrDefault(false)
+        if (!opened) {
+            runCatching {
+                val chooser = Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_HOME)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(chooser)
+            }
+        }
     }
 }

@@ -956,10 +956,20 @@ fun SystemAndSensorsTab(
     onVolumeSlider: (Float) -> Unit,
     onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit,
     onCheckUpdates: () -> Unit,
+    onCheckAppUpdate: () -> Unit,
+    onInstallAppUpdate: () -> Unit,
+    onRequestDefaultLauncher: () -> Unit,
+    onPreviewBootSplash: () -> Unit,
     onResetAll: () -> Unit
 ) {
     val cfg = uiState.config
     val tokens = LocalCockpitTokens.current
+
+    BootSplashSettingsCard(
+        config = cfg,
+        onMutate = onMutate,
+        onPreviewBootSplash = onPreviewBootSplash
+    )
 
     CockpitCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1057,6 +1067,96 @@ fun SystemAndSensorsTab(
                 Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text("Yenile")
+            }
+        }
+    }
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (uiState.isCheckingAppUpdate || uiState.isDownloadingAppUpdate || uiState.isInstallingAppUpdate) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = tokens.primary)
+                    } else {
+                        Icon(Icons.Filled.CloudSync, null, tint = tokens.primary)
+                    }
+                    Column {
+                        Text("Uygulama Güncellemesi", style = MaterialTheme.typography.titleMedium, color = tokens.onSurface)
+                        Text(uiState.appUpdateStatusText, style = MaterialTheme.typography.bodySmall, color = tokens.muted)
+                    }
+                }
+                val pending = uiState.availableAppUpdate
+                val busy = uiState.isCheckingAppUpdate || uiState.isDownloadingAppUpdate || uiState.isInstallingAppUpdate
+                if (pending != null && !busy) {
+                    Button(
+                        onClick = onInstallAppUpdate,
+                        modifier = Modifier.testTag("install_app_update_button")
+                    ) {
+                        Text("Güncelle")
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onCheckAppUpdate,
+                        enabled = !busy,
+                        modifier = Modifier.testTag("check_app_update_button")
+                    ) {
+                        Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Kontrol Et")
+                    }
+                }
+            }
+            if (uiState.isDownloadingAppUpdate) {
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { (uiState.appUpdateProgress / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = tokens.primary
+                )
+            } else if (uiState.isInstallingAppUpdate) {
+                androidx.compose.material3.LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = tokens.primary
+                )
+            }
+        }
+    }
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                Text("Varsayılan Ana Ekran", style = MaterialTheme.typography.titleMedium, color = tokens.onSurface)
+                Text(
+                    text = if (uiState.isDefaultLauncher) "AKCA CAR şu an varsayılan başlatıcı" else "Ana Ekran tuşunda otomatik açılması için seçin",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (uiState.isDefaultLauncher) StatusGreen else tokens.muted
+                )
+            }
+            if (!uiState.isDefaultLauncher) {
+                Button(
+                    onClick = onRequestDefaultLauncher,
+                    modifier = Modifier.testTag("set_default_launcher_button")
+                ) {
+                    Text("Varsayılan Yap")
+                }
+            } else {
+                OutlinedButton(
+                    onClick = onRequestDefaultLauncher,
+                    modifier = Modifier.testTag("change_default_launcher_button")
+                ) {
+                    Text("Değiştir")
+                }
             }
         }
     }

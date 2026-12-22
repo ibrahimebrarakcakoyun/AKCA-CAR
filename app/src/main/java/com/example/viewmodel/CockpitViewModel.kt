@@ -4,10 +4,17 @@ import android.app.Application
 import android.view.KeyEvent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
+import com.example.data.AppDownloadResult
+import com.example.data.AppSelfUpdater
+import com.example.data.AppUpdateCheckResult
+import com.example.data.AppUpdateInfo
 import com.example.data.CatalogSyncMeta
 import com.example.data.CatalogUpdateResult
 import com.example.data.CockpitPreferencesRepository
 import com.example.data.RemoteCatalogUpdater
+import com.example.data.UpdateInstallEvent
+import com.example.data.UpdateInstallReceiver
 import com.example.model.AppScreen
 import com.example.model.BuiltInCatalog
 import com.example.model.CockpitConfig
@@ -18,6 +25,7 @@ import com.example.model.GpsTelemetry
 import com.example.model.PresetShareCodec
 import com.example.model.ThemePreset
 import com.example.model.WidgetId
+import com.example.system.DefaultLauncherHelper
 import com.example.system.GpsSpeedTracker
 import com.example.system.LocalAudioPlayer
 import com.example.system.LocalTrack
@@ -52,6 +60,15 @@ data class CockpitUiState(
     val isFocusMode: Boolean = false,
     val isEditMode: Boolean = false,
     val browserInitialUrl: String? = null,
+    val isCheckingAppUpdate: Boolean = false,
+    val isDownloadingAppUpdate: Boolean = false,
+    val isInstallingAppUpdate: Boolean = false,
+    val appUpdateProgress: Int = 0,
+    val appUpdateStatusText: String = "Sürüm v${BuildConfig.VERSION_NAME} • Hazır",
+    val availableAppUpdate: AppUpdateInfo? = null,
+    val isDefaultLauncher: Boolean = true,
+    val showDefaultLauncherPrompt: Boolean = false,
+    val showBootSplash: Boolean = false,
     val snackbarMessage: String? = null
 ) {
     val allPresets: List<ThemePreset>
@@ -62,6 +79,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
 
     private val repository = CockpitPreferencesRepository(application)
     private val catalogUpdater = RemoteCatalogUpdater()
+    private val appUpdater = AppSelfUpdater(application)
     private val gpsTracker = GpsSpeedTracker(application)
     private val mediaHelper = MediaControllerHelper(application)
     private val localPlayer = LocalAudioPlayer(application)
@@ -100,7 +118,56 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                 startGpsInternal()
             }
 
+            val isDefault = DefaultLauncherHelper.isDefaultLauncher(getApplication())
+            _uiState.update {
+                it.copy(
+                    isDefaultLauncher = isDefault,
+                    showDefaultLauncherPrompt = !isDefault,
+                    showBootSplash = savedConfig.bootSplashEnabled
+                )
+            }
             checkCatalogUpdates(silent = true)
+            checkAppUpdate(silent = true)
+        }
+
+        // Listen for in-process PackageInstaller session results
+        viewModelScope.launch {
+            UpdateInstallReceiver.events.collect { event ->
+                when (event) {
+                    UpdateInstallEvent.PendingUserConfirmation -> {
+                        _uiState.update {
+                            it.copy(
+                                isDownloadingAppUpdate = false,
+                                isInstallingAppUpdate = false,
+                                appUpdateStatusText = "Kurulum onayı bekleniyor..."
+                            )
+                        }
+                    }
+                    UpdateInstallEvent.Succeeded -> {
+                        appUpdater.clearCachedUpdate()
+                        _uiState.update {
+                            it.copy(
+                                isDownloadingAppUpdate = false,
+                                isInstallingAppUpdate = false,
+                                availableAppUpdate = null,
+                                appUpdateProgress = 100,
+                                appUpdateStatusText = "Güncelleme tamamlandı",
+                                snackbarMessage = "AKCA CAR başarıyla güncellendi"
+                            )
+                        }
+                    }
+                    is UpdateInstallEvent.Failed -> {
+                        _uiState.update {
+                            it.copy(
+                                isDownloadingAppUpdate = false,
+                                isInstallingAppUpdate = false,
+                                appUpdateStatusText = event.message,
+                                snackbarMessage = event.message
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Live clock & in-theme media progress ticker
@@ -736,6 +803,148 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                             isCheckingUpdates = false,
                             updateStatusMessage = "Sürüm v$currentVersion • Çevrimdışı",
                             snackbarMessage = if (silent) it.snackbarMessage else result.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissDefaultLauncherPrompt() {
+        _uiState.update { it.copy(showDefaultLauncherPrompt = false) }
+    }
+
+    fun dismissBootSplash() {
+        _uiState.update { it.copy(showBootSplash = false) }
+    }
+
+    fun previewBootSplash() {
+        _uiState.update { it.copy(showBootSplash = true) }
+    }
+
+    fun refreshDefaultLauncherStatus(showFeedback: Boolean = false) {
+        val isDefault = DefaultLauncherHelper.isDefaultLauncher(getApplication())
+        _uiState.update {
+            it.copy(
+                isDefaultLauncher = isDefault,
+                showDefaultLauncherPrompt = if (isDefault) false else it.showDefaultLauncherPrompt,
+                snackbarMessage = if (showFeedback) {
+                    if (isDefault) "AKCA CAR varsayılan ana ekran olarak ayarlandı"
+                    else "Varsayılan ana ekran seçimi yapılmadı"
+                } else it.snackbarMessage
+            )
+        }
+    }
+
+    fun dismissAppUpdateDialog() {
+        _uiState.update { it.copy(availableAppUpdate = null) }
+    }
+
+    fun checkAppUpdate(silent: Boolean = false) {
+        if (_uiState.value.isCheckingAppUpdate || _uiState.value.isDownloadingAppUpdate || _uiState.value.isInstallingAppUpdate) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCheckingAppUpdate = true,
+                    appUpdateStatusText = if (silent) it.appUpdateStatusText else "Güncelleme kontrol ediliyor..."
+                )
+            }
+            when (val result = appUpdater.checkForUpdate()) {
+                is AppUpdateCheckResult.UpdateAvailable -> {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingAppUpdate = false,
+                            availableAppUpdate = result.info,
+                            appUpdateStatusText = "Yeni sürüm hazır: v${result.info.versionName}",
+                            snackbarMessage = "Yeni sürüm mevcut: v${result.info.versionName}"
+                        )
+                    }
+                }
+                is AppUpdateCheckResult.UpToDate -> {
+                    val msg = "Uygulama güncel (v${result.currentVersionName})"
+                    _uiState.update {
+                        it.copy(
+                            isCheckingAppUpdate = false,
+                            availableAppUpdate = null,
+                            appUpdateStatusText = msg,
+                            snackbarMessage = if (silent) it.snackbarMessage else msg
+                        )
+                    }
+                }
+                AppUpdateCheckResult.NotConfigured -> {
+                    val msg = "Sürüm v${BuildConfig.VERSION_NAME} • Çevrimdışı mod"
+                    _uiState.update {
+                        it.copy(
+                            isCheckingAppUpdate = false,
+                            appUpdateStatusText = msg,
+                            snackbarMessage = if (silent) it.snackbarMessage else "Güncelleme sunucusu henüz tanımlanmadı"
+                        )
+                    }
+                }
+                is AppUpdateCheckResult.Failed -> {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingAppUpdate = false,
+                            appUpdateStatusText = result.message,
+                            snackbarMessage = if (silent) it.snackbarMessage else result.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallAppUpdate(info: AppUpdateInfo) {
+        if (_uiState.value.isDownloadingAppUpdate || _uiState.value.isInstallingAppUpdate) return
+        if (!appUpdater.canInstallPackages()) {
+            appUpdater.openInstallPermissionSettings()
+            showMessage("Kurulum iznini açıp tekrar dokunun")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isDownloadingAppUpdate = true,
+                    isInstallingAppUpdate = false,
+                    appUpdateProgress = 0,
+                    appUpdateStatusText = "İndiriliyor... %0"
+                )
+            }
+            when (val dl = appUpdater.downloadApk(info) { pct ->
+                _uiState.update {
+                    it.copy(
+                        appUpdateProgress = pct,
+                        appUpdateStatusText = "İndiriliyor... %$pct"
+                    )
+                }
+            }) {
+                is AppDownloadResult.ReadyToInstall -> {
+                    _uiState.update {
+                        it.copy(
+                            isDownloadingAppUpdate = false,
+                            isInstallingAppUpdate = true,
+                            appUpdateProgress = 100,
+                            appUpdateStatusText = "Uygulama içinde kuruluyor..."
+                        )
+                    }
+                    val committed = appUpdater.installViaSession(dl.apkFile)
+                    if (!committed) {
+                        _uiState.update {
+                            it.copy(
+                                isInstallingAppUpdate = false,
+                                appUpdateStatusText = "Kurulum başlatılamadı",
+                                snackbarMessage = "Kurulum başlatılamadı"
+                            )
+                        }
+                    }
+                }
+                is AppDownloadResult.Failed -> {
+                    _uiState.update {
+                        it.copy(
+                            isDownloadingAppUpdate = false,
+                            isInstallingAppUpdate = false,
+                            appUpdateStatusText = dl.message,
+                            snackbarMessage = dl.message
                         )
                     }
                 }

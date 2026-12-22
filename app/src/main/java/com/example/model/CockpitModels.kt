@@ -7,6 +7,19 @@ import com.example.R
 import org.json.JSONArray
 import org.json.JSONObject
 
+enum class BootSplashMode(val label: String) {
+    AKCA_LOGO("AKCA Logo"),
+    BRAND_LOGO("Araç Logosu"),
+    CUSTOM_IMAGE("Özel Görsel"),
+    TEXT_ONLY("Sadece Söz")
+}
+
+enum class BootSplashStyle(val label: String) {
+    CINEMATIC("Sinematik"),
+    GLOW("Işıltılı"),
+    MINIMAL("Minimal")
+}
+
 enum class AppScreen {
     DASHBOARD,
     NAV,
@@ -441,6 +454,16 @@ data class CockpitConfig(
     val driverName: String = "Sürücü",
     val carModel: String = "AKCA CAR Kokpit",
     val showGreeting: Boolean = true,
+    val bootSplashEnabled: Boolean = true,
+    val bootSplashDurationSec: Int = 5,
+    val bootSplashMode: BootSplashMode = BootSplashMode.AKCA_LOGO,
+    val bootSplashBrandId: String = "akca",
+    val bootSplashCustomImageUri: String? = null,
+    val bootSplashCustomScaleFit: Boolean = true,
+    val bootSplashTitle: String = "Hoş Geldiniz",
+    val bootSplashSubtitle: String = "İyi yolculuklar, güvenli sürüşler.",
+    val bootSplashStyle: BootSplashStyle = BootSplashStyle.CINEMATIC,
+    val bootSplashShowClock: Boolean = true,
     val nightDimmer: Float = 0f,
     val gpsSpeedEnabled: Boolean = false,
     val previewSpeedMode: Boolean = false,
@@ -525,6 +548,16 @@ data class CockpitConfig(
         put("driverName", driverName)
         put("carModel", carModel)
         put("showGreeting", showGreeting)
+        put("bootSplashEnabled", bootSplashEnabled)
+        put("bootSplashDurationSec", bootSplashDurationSec)
+        put("bootSplashMode", bootSplashMode.name)
+        put("bootSplashBrandId", bootSplashBrandId)
+        put("bootSplashCustomImageUri", bootSplashCustomImageUri ?: "")
+        put("bootSplashCustomScaleFit", bootSplashCustomScaleFit)
+        put("bootSplashTitle", bootSplashTitle)
+        put("bootSplashSubtitle", bootSplashSubtitle)
+        put("bootSplashStyle", bootSplashStyle.name)
+        put("bootSplashShowClock", bootSplashShowClock)
         put("nightDimmer", nightDimmer.toDouble())
         put("gpsSpeedEnabled", gpsSpeedEnabled)
         put("previewSpeedMode", previewSpeedMode)
@@ -624,6 +657,16 @@ data class CockpitConfig(
                 driverName = json.optString("driverName", base.driverName).take(24),
                 carModel = json.optString("carModel", base.carModel).take(32),
                 showGreeting = json.optBoolean("showGreeting", base.showGreeting),
+                bootSplashEnabled = json.optBoolean("bootSplashEnabled", base.bootSplashEnabled),
+                bootSplashDurationSec = json.optInt("bootSplashDurationSec", base.bootSplashDurationSec).coerceIn(2, 15),
+                bootSplashMode = readEnum("bootSplashMode", BootSplashMode.entries.toTypedArray(), base.bootSplashMode),
+                bootSplashBrandId = json.optString("bootSplashBrandId", base.bootSplashBrandId).ifBlank { "akca" },
+                bootSplashCustomImageUri = json.optString("bootSplashCustomImageUri", "").ifBlank { null },
+                bootSplashCustomScaleFit = json.optBoolean("bootSplashCustomScaleFit", base.bootSplashCustomScaleFit),
+                bootSplashTitle = json.optString("bootSplashTitle", base.bootSplashTitle).take(40),
+                bootSplashSubtitle = json.optString("bootSplashSubtitle", base.bootSplashSubtitle).take(90),
+                bootSplashStyle = readEnum("bootSplashStyle", BootSplashStyle.entries.toTypedArray(), base.bootSplashStyle),
+                bootSplashShowClock = json.optBoolean("bootSplashShowClock", base.bootSplashShowClock),
                 nightDimmer = json.optDouble("nightDimmer", base.nightDimmer.toDouble()).toFloat().coerceIn(0f, 0.7f),
                 gpsSpeedEnabled = json.optBoolean("gpsSpeedEnabled", base.gpsSpeedEnabled),
                 previewSpeedMode = json.optBoolean("previewSpeedMode", base.previewSpeedMode),
@@ -643,6 +686,7 @@ object PresetShareCodec {
     fun encode(config: CockpitConfig): String {
         val safeJson = config.toJson().apply {
             remove("customWallpaperUri")
+            remove("bootSplashCustomImageUri")
             remove("gpsSpeedEnabled")
             remove("previewSpeedMode")
             put("dockItems", JSONArray(config.dockItems.map { it.toJson(includeLocalUri = false) }))

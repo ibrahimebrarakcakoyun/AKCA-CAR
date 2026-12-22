@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.AppScreen
 import com.example.ui.screens.AppsDrawerScreen
+import com.example.ui.screens.BootSplashScreen
 import com.example.ui.screens.CockpitWallpaperBackground
 import com.example.ui.screens.CustomizerScreen
 import com.example.ui.screens.DashboardScreen
@@ -37,6 +38,7 @@ import com.example.ui.screens.NavCompassScreen
 import com.example.ui.screens.PhoneDialerScreen
 import com.example.ui.screens.QuickMessagesScreen
 import com.example.ui.screens.ThemesGalleryScreen
+import com.example.system.DefaultLauncherHelper
 import com.example.ui.theme.AkcaCarTheme
 import com.example.viewmodel.CockpitViewModel
 
@@ -64,6 +66,22 @@ private fun AkcaCarRoot(viewModel: CockpitViewModel) {
         val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         viewModel.onLocationPermissionResult(granted)
+    }
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val defaultLauncherResult = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        viewModel.refreshDefaultLauncherStatus(showFeedback = true)
+    }
+    val requestDefaultLauncher: () -> Unit = {
+        val launched = runCatching {
+            defaultLauncherResult.launch(DefaultLauncherHelper.buildRequestDefaultLauncherIntent(context))
+            true
+        }.getOrDefault(false)
+        if (!launched) {
+            DefaultLauncherHelper.openFallbackHomeSettings(context)
+        }
     }
 
     val requestGps: () -> Unit = {
@@ -223,6 +241,12 @@ private fun AkcaCarRoot(viewModel: CockpitViewModel) {
                         onDisableGps = { viewModel.setGpsSpeedEnabled(false) },
                         onVolumeSlider = viewModel::setVolumeFraction,
                         onCheckUpdates = { viewModel.checkCatalogUpdates(silent = false) },
+                        onCheckAppUpdate = { viewModel.checkAppUpdate(silent = false) },
+                        onInstallAppUpdate = {
+                            uiState.availableAppUpdate?.let(viewModel::downloadAndInstallAppUpdate)
+                        },
+                        onRequestDefaultLauncher = requestDefaultLauncher,
+                        onPreviewBootSplash = viewModel::previewBootSplash,
                         onResetAll = viewModel::resetConfig
                     )
 
@@ -231,7 +255,8 @@ private fun AkcaCarRoot(viewModel: CockpitViewModel) {
                         onBack = viewModel::navigateBack,
                         onLaunchApp = viewModel::onDockAppClicked,
                         onOpenThemes = { viewModel.navigateTo(AppScreen.THEMES) },
-                        onOpenCustomize = { viewModel.navigateTo(AppScreen.CUSTOMIZE) }
+                        onOpenCustomize = { viewModel.navigateTo(AppScreen.CUSTOMIZE) },
+                        onNotify = viewModel::showMessage
                     )
                 }
             }
@@ -251,6 +276,98 @@ private fun AkcaCarRoot(viewModel: CockpitViewModel) {
                     .navigationBarsPadding()
                     .padding(bottom = 84.dp)
             )
+
+            if (!uiState.showBootSplash) uiState.availableAppUpdate?.let { updateInfo ->
+                val busy = uiState.isDownloadingAppUpdate || uiState.isInstallingAppUpdate
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = {
+                        if (!updateInfo.mandatory && !busy) {
+                            viewModel.dismissAppUpdateDialog()
+                        }
+                    },
+                    title = {
+                        androidx.compose.material3.Text("Yeni Sürüm Hazır (v${updateInfo.versionName})")
+                    },
+                    text = {
+                        androidx.compose.foundation.layout.Column(
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                        ) {
+                            androidx.compose.material3.Text(updateInfo.notes)
+                            if (uiState.isDownloadingAppUpdate) {
+                                androidx.compose.material3.LinearProgressIndicator(
+                                    progress = { (uiState.appUpdateProgress / 100f).coerceIn(0f, 1f) }
+                                )
+                                androidx.compose.material3.Text("İndiriliyor... %${uiState.appUpdateProgress}")
+                            } else if (uiState.isInstallingAppUpdate) {
+                                androidx.compose.material3.LinearProgressIndicator()
+                                androidx.compose.material3.Text("Uygulama içinde kuruluyor...")
+                            }
+                        }
+                    },
+                    dismissButton = if (!updateInfo.mandatory && !busy) {
+                        {
+                            androidx.compose.material3.TextButton(onClick = viewModel::dismissAppUpdateDialog) {
+                                androidx.compose.material3.Text("Daha Sonra")
+                            }
+                        }
+                    } else null,
+                    confirmButton = {
+                        androidx.compose.material3.Button(
+                            onClick = { viewModel.downloadAndInstallAppUpdate(updateInfo) },
+                            enabled = !busy
+                        ) {
+                            androidx.compose.material3.Text(
+                                when {
+                                    uiState.isDownloadingAppUpdate -> "İndiriliyor..."
+                                    uiState.isInstallingAppUpdate -> "Kuruluyor..."
+                                    else -> "İndir ve Kur"
+                                }
+                            )
+                        }
+                    }
+                )
+            }
+
+            if (!uiState.showBootSplash && uiState.showDefaultLauncherPrompt && uiState.availableAppUpdate == null) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = viewModel::dismissDefaultLauncherPrompt,
+                    title = {
+                        androidx.compose.material3.Text("Varsayılan Ana Ekran Yap")
+                    },
+                    text = {
+                        androidx.compose.material3.Text(
+                            "AKCA CAR cihaz açılışında ve Ana Ekran tuşuna bastığınızda otomatik açılsın mı?"
+                        )
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(onClick = viewModel::dismissDefaultLauncherPrompt) {
+                            androidx.compose.material3.Text("Şimdi Değil")
+                        }
+                    },
+                    confirmButton = {
+                        androidx.compose.material3.Button(
+                            onClick = {
+                                viewModel.dismissDefaultLauncherPrompt()
+                                requestDefaultLauncher()
+                            }
+                        ) {
+                            androidx.compose.material3.Text("Varsayılan Yap")
+                        }
+                    }
+                )
+            }
+
+            androidx.compose.animation.AnimatedVisibility(
+                visible = uiState.showBootSplash,
+                enter = androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.fadeOut()
+            ) {
+                BootSplashScreen(
+                    config = uiState.config,
+                    currentTimeMillis = uiState.currentTimeMillis,
+                    onFinished = viewModel::dismissBootSplash
+                )
+            }
         }
     }
 }

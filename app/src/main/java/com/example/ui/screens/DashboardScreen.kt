@@ -357,6 +357,54 @@ fun DashboardScreen(
                     onLongClickBrand = if (isEdit) null else ({ openInline(InlineEditTarget.GREETING) })
                 )
 
+                if (uiState.isDownloadingAppUpdate || uiState.isInstallingAppUpdate) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = tokens.primary.copy(alpha = 0.14f),
+                        border = BorderStroke(0.75.dp, tokens.primary.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = uiState.appUpdateStatusText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = tokens.onSurface
+                                )
+                                if (uiState.isDownloadingAppUpdate) {
+                                    Text(
+                                        text = "%${uiState.appUpdateProgress}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = tokens.primary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            if (uiState.isDownloadingAppUpdate) {
+                                androidx.compose.material3.LinearProgressIndicator(
+                                    progress = { (uiState.appUpdateProgress / 100f).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = tokens.primary
+                                )
+                            } else {
+                                androidx.compose.material3.LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = tokens.primary
+                                )
+                            }
+                        }
+                    }
+                }
+
                 AnimatedContent(
                     targetState = uiState.isFocusMode,
                     transitionSpec = { fadeIn() togetherWith fadeOut() },

@@ -16,8 +16,8 @@ android {
     applicationId = "com.akcacar.launcher"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 1
+    versionName = (project.findProperty("appVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -29,6 +29,8 @@ android {
     // Safe empty defaults so the app works offline until you configure a server endpoint
     buildConfigField("String", "CONTENT_MANIFEST_URL", "\"\"")
     buildConfigField("String", "CONTENT_MANIFEST_AUTH", "\"\"")
+    buildConfigField("String", "APP_UPDATE_URL", "\"\"")
+    buildConfigField("String", "APP_UPDATE_AUTH", "\"\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

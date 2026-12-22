@@ -3,7 +3,6 @@
     <string name="cd_back">Geri</string>
     <string name="cd_themes">Temalar</string>
     <string name="cd_customize">Özelleştir</string>
-    <string name="cd_license">Lisans</string>
     <string name="cd_apps">Uygulamalar</string>
     <string name="cd_home">Ana Ekran</string>
     <string name="cd_play_pause">Oynat veya Duraklat</string>
@@ -13,7 +12,6 @@
     <string name="cd_volume_down">Sesi Azalt</string>
     <string name="cd_temp_up">Sıcaklığı Artır</string>
     <string name="cd_temp_down">Sıcaklığı Azalt</string>
-    <string name="cd_pro_lock">Pro Özelliği</string>
     <string name="cd_move_up">Yukarı Taşı</string>
     <string name="cd_move_down">Aşağı Taşı</string>
 </resources>
