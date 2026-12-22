@@ -1,0 +1,745 @@
+package com.example.viewmodel
+
+import android.app.Application
+import android.view.KeyEvent
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.CatalogSyncMeta
+import com.example.data.CatalogUpdateResult
+import com.example.data.CockpitPreferencesRepository
+import com.example.data.RemoteCatalogUpdater
+import com.example.model.AppScreen
+import com.example.model.BuiltInCatalog
+import com.example.model.CockpitConfig
+import com.example.model.CustomizeTab
+import com.example.model.DockAppId
+import com.example.model.DockSlotConfig
+import com.example.model.GpsTelemetry
+import com.example.model.PresetShareCodec
+import com.example.model.ThemePreset
+import com.example.model.WidgetId
+import com.example.system.GpsSpeedTracker
+import com.example.system.LocalAudioPlayer
+import com.example.system.LocalTrack
+import com.example.system.MediaControllerHelper
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.Calendar
+
+data class CockpitUiState(
+    val config: CockpitConfig = CockpitConfig(),
+    val remotePresets: List<ThemePreset> = emptyList(),
+    val syncMeta: CatalogSyncMeta = CatalogSyncMeta(),
+    val isCheckingUpdates: Boolean = false,
+    val updateStatusMessage: String = "Sürüm v1.0.0 • Hazır",
+    val currentScreen: AppScreen = AppScreen.DASHBOARD,
+    val customizeTab: CustomizeTab = CustomizeTab.TEMALAR,
+    val currentTimeMillis: Long = System.currentTimeMillis(),
+    val gpsTelemetry: GpsTelemetry = GpsTelemetry(),
+    val volumeFraction: Float = 0.5f,
+    val isMediaPlaying: Boolean = false,
+    val playlist: List<LocalTrack> = emptyList(),
+    val currentTrackIndex: Int = -1,
+    val mediaPositionMs: Int = 0,
+    val mediaDurationMs: Int = 0,
+    val recentNumbers: List<String> = emptyList(),
+    val quickNotes: List<String> = BuiltInCatalog.defaultQuickNotes,
+    val isFocusMode: Boolean = false,
+    val isEditMode: Boolean = false,
+    val browserInitialUrl: String? = null,
+    val snackbarMessage: String? = null
+) {
+    val allPresets: List<ThemePreset>
+        get() = BuiltInCatalog.presets + remotePresets
+}
+
+class CockpitViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val repository = CockpitPreferencesRepository(application)
+    private val catalogUpdater = RemoteCatalogUpdater()
+    private val gpsTracker = GpsSpeedTracker(application)
+    private val mediaHelper = MediaControllerHelper(application)
+    private val localPlayer = LocalAudioPlayer(application)
+
+    private val _uiState = MutableStateFlow(
+        CockpitUiState(
+            volumeFraction = mediaHelper.getVolumeFraction(),
+            isMediaPlaying = mediaHelper.isMusicActive()
+        )
+    )
+    val uiState: StateFlow<CockpitUiState> = _uiState.asStateFlow()
+
+    init {
+        localPlayer.setOnCompletionListener {
+            playNextLocalOrSystem()
+        }
+        viewModelScope.launch {
+            val savedConfig = repository.configFlow.first()
+            val savedRemote = repository.remotePresetsFlow.first()
+            val savedMeta = repository.syncMetaFlow.first()
+            val savedNumbers = repository.recentNumbersFlow.first()
+            val savedNotes = repository.quickNotesFlow.first()
+
+            _uiState.update {
+                it.copy(
+                    config = savedConfig,
+                    remotePresets = savedRemote,
+                    syncMeta = savedMeta,
+                    recentNumbers = savedNumbers,
+                    quickNotes = savedNotes,
+                    updateStatusMessage = "Sürüm v${savedMeta.version} • Yerel ve güncel"
+                )
+            }
+
+            if (savedConfig.gpsSpeedEnabled && gpsTracker.hasLocationPermission()) {
+                startGpsInternal()
+            }
+
+            checkCatalogUpdates(silent = true)
+        }
+
+        // Live clock & in-theme media progress ticker
+        viewModelScope.launch {
+            while (true) {
+                val cal = Calendar.getInstance()
+                val playingLocal = _uiState.value.currentTrackIndex >= 0 && localPlayer.isPlaying()
+                _uiState.update { state ->
+                    state.copy(
+                        currentTimeMillis = cal.timeInMillis,
+                        volumeFraction = mediaHelper.getVolumeFraction(),
+                        mediaPositionMs = if (playingLocal) localPlayer.currentPositionMs() else state.mediaPositionMs,
+                        mediaDurationMs = if (playingLocal) localPlayer.durationMs() else state.mediaDurationMs
+                    )
+                }
+                delay(1000L)
+            }
+        }
+    }
+
+    override fun onCleared() {
+        gpsTracker.stop()
+        localPlayer.release()
+        super.onCleared()
+    }
+
+    fun navigateTo(screen: AppScreen) {
+        _uiState.update { it.copy(currentScreen = screen, isEditMode = false) }
+    }
+
+    fun navigateBack() {
+        _uiState.update { state ->
+            when {
+                state.isEditMode -> state.copy(isEditMode = false)
+                state.currentScreen == AppScreen.DASHBOARD -> state
+                else -> state.copy(currentScreen = AppScreen.DASHBOARD)
+            }
+        }
+    }
+
+    fun selectCustomizeTab(tab: CustomizeTab) {
+        _uiState.update { it.copy(customizeTab = tab) }
+    }
+
+    fun openCustomizeAt(tab: CustomizeTab) {
+        _uiState.update { it.copy(currentScreen = AppScreen.CUSTOMIZE, customizeTab = tab, isEditMode = false) }
+    }
+
+    fun consumeSnackbar() {
+        _uiState.update { it.copy(snackbarMessage = null) }
+    }
+
+    fun showMessage(msg: String) {
+        _uiState.update { it.copy(snackbarMessage = msg) }
+    }
+
+    private fun updateConfig(transform: (CockpitConfig) -> CockpitConfig) {
+        val next = transform(_uiState.value.config)
+        _uiState.update { it.copy(config = next) }
+        viewModelScope.launch {
+            repository.saveConfig(next)
+        }
+    }
+
+    fun toggleFocusMode() {
+        _uiState.update { state ->
+            val next = !state.isFocusMode
+            state.copy(
+                isFocusMode = next,
+                isEditMode = false,
+                snackbarMessage = if (next) "Sürüş odak modu açık" else "Tam kokpit görünümü"
+            )
+        }
+    }
+
+    fun toggleEditMode() {
+        _uiState.update { state ->
+            val next = !state.isEditMode
+            state.copy(
+                isEditMode = next,
+                isFocusMode = false,
+                snackbarMessage = if (next) "Düzenleme modu açık: kartları taşıyın, değiştirin veya ekleyin" else "Düzen kaydedildi"
+            )
+        }
+    }
+
+    fun cycleTheme() {
+        val state = _uiState.value
+        val presets = state.allPresets
+        if (presets.size <= 1) return
+        val curIdx = presets.indexOfFirst { it.id == state.config.activePresetId }
+        val nextPreset = presets[(curIdx + 1) % presets.size]
+        applyPreset(nextPreset)
+    }
+
+    fun applyPreset(preset: ThemePreset) {
+        updateConfig { it.applyPreset(preset) }
+        showMessage("${preset.name} teması uygulandı")
+    }
+
+    fun updateCustomColors(
+        primaryHex: Long? = null,
+        secondaryHex: Long? = null,
+        bgHex: Long? = null,
+        surfaceHex: Long? = null,
+        isLight: Boolean? = null
+    ) {
+        updateConfig { cfg ->
+            cfg.copy(
+                useCustomColors = true,
+                customPrimaryHex = primaryHex ?: cfg.customPrimaryHex,
+                customSecondaryHex = secondaryHex ?: cfg.customSecondaryHex,
+                customBgHex = bgHex ?: cfg.customBgHex,
+                customSurfaceHex = surfaceHex ?: cfg.customSurfaceHex,
+                isLightTheme = isLight ?: cfg.isLightTheme
+            )
+        }
+    }
+
+    fun updateAccent(primaryHex: Long) {
+        updateConfig { cfg ->
+            cfg.copy(
+                useCustomColors = true,
+                customPrimaryHex = primaryHex
+            )
+        }
+    }
+
+    fun selectWallpaper(wallpaperId: String) {
+        updateConfig {
+            it.copy(
+                wallpaperId = wallpaperId,
+                customWallpaperUri = null
+            )
+        }
+    }
+
+    fun setCustomWallpaperUri(uri: String) {
+        updateConfig {
+            it.copy(
+                wallpaperId = BuiltInCatalog.WALLPAPER_CUSTOM,
+                customWallpaperUri = uri
+            )
+        }
+        showMessage("Özel duvar kağıdı uygulandı")
+    }
+
+    fun mutateConfig(transform: (CockpitConfig) -> CockpitConfig) {
+        updateConfig(transform)
+    }
+
+    fun toggleWidget(widget: WidgetId) {
+        updateConfig { cfg ->
+            val nextSet = cfg.enabledWidgets.toMutableSet()
+            if (widget in nextSet) {
+                if (nextSet.size > 1) {
+                    nextSet.remove(widget)
+                } else {
+                    showMessage("En az bir widget açık kalmalıdır")
+                }
+            } else {
+                nextSet.add(widget)
+            }
+            cfg.copy(enabledWidgets = nextSet)
+        }
+    }
+
+    fun addWidget(widget: WidgetId) {
+        updateConfig { cfg ->
+            val nextOrder = cfg.widgetOrder.toMutableList().apply {
+                if (widget !in this) add(widget)
+            }
+            cfg.copy(
+                widgetOrder = nextOrder,
+                enabledWidgets = cfg.enabledWidgets + widget
+            )
+        }
+        showMessage("${widget.label} eklendi")
+    }
+
+    fun removeWidget(widget: WidgetId) {
+        updateConfig { cfg ->
+            if (cfg.enabledWidgets.size <= 1) {
+                showMessage("En az bir widget açık kalmalıdır")
+                cfg
+            } else {
+                cfg.copy(enabledWidgets = cfg.enabledWidgets - widget)
+            }
+        }
+    }
+
+    fun replaceWidget(oldWidget: WidgetId, newWidget: WidgetId) {
+        if (oldWidget == newWidget) return
+        updateConfig { cfg ->
+            val order = cfg.widgetOrder.toMutableList()
+            val oldIdx = order.indexOf(oldWidget)
+            val newIdx = order.indexOf(newWidget)
+            if (oldIdx != -1 && newIdx != -1) {
+                order[oldIdx] = newWidget
+                order[newIdx] = oldWidget
+            } else if (oldIdx != -1) {
+                order[oldIdx] = newWidget
+            } else {
+                order.add(newWidget)
+            }
+            val nextEnabled = (cfg.enabledWidgets - oldWidget) + newWidget
+            cfg.copy(widgetOrder = order, enabledWidgets = nextEnabled)
+        }
+        showMessage("${oldWidget.label} → ${newWidget.label}")
+    }
+
+    fun moveWidget(widget: WidgetId, direction: Int) {
+        updateConfig { cfg ->
+            val list = cfg.widgetOrder.toMutableList()
+            val idx = list.indexOf(widget)
+            val target = idx + direction
+            if (idx != -1 && target in list.indices) {
+                val temp = list[idx]
+                list[idx] = list[target]
+                list[target] = temp
+            }
+            cfg.copy(widgetOrder = list)
+        }
+    }
+
+    fun moveVisibleWidget(widget: WidgetId, direction: Int) {
+        updateConfig { cfg ->
+            val order = cfg.widgetOrder.toMutableList()
+            val visible = order.filter { it in cfg.enabledWidgets }
+            val vIdx = visible.indexOf(widget)
+            val targetVisibleIdx = vIdx + direction
+            if (vIdx == -1 || targetVisibleIdx !in visible.indices) return@updateConfig cfg
+            val swapWith = visible[targetVisibleIdx]
+            val idxA = order.indexOf(widget)
+            val idxB = order.indexOf(swapWith)
+            if (idxA != -1 && idxB != -1) {
+                order[idxA] = swapWith
+                order[idxB] = widget
+            }
+            cfg.copy(widgetOrder = order)
+        }
+    }
+
+    fun toggleShortcutApp(app: DockAppId) {
+        updateConfig { cfg ->
+            val list = cfg.shortcutApps.toMutableList()
+            if (app in list) {
+                if (list.size > 1) list.remove(app)
+            } else if (list.size < 4) {
+                list.add(app)
+            } else {
+                showMessage("Kısayol kartında en fazla 4 düğme olabilir")
+            }
+            cfg.copy(shortcutApps = list)
+        }
+    }
+
+    fun moveShortcutApp(app: DockAppId, direction: Int) {
+        updateConfig { cfg ->
+            val list = cfg.shortcutApps.toMutableList()
+            val idx = list.indexOf(app)
+            val target = idx + direction
+            if (idx != -1 && target in list.indices) {
+                val temp = list[idx]
+                list[idx] = list[target]
+                list[target] = temp
+            }
+            cfg.copy(shortcutApps = list)
+        }
+    }
+
+    fun toggleDockApp(app: DockAppId) {
+        updateConfig { cfg ->
+            val list = cfg.dockApps.toMutableList()
+            if (app in list) {
+                if (list.size > 2) list.remove(app)
+            } else if (list.size < 8) {
+                list.add(app)
+            }
+            cfg.copy(dockApps = list)
+        }
+    }
+
+    fun moveDockApp(app: DockAppId, direction: Int) {
+        updateConfig { cfg ->
+            val list = cfg.dockApps.toMutableList()
+            val idx = list.indexOf(app)
+            val target = idx + direction
+            if (idx != -1 && target in list.indices) {
+                val temp = list[idx]
+                list[idx] = list[target]
+                list[target] = temp
+            }
+            cfg.copy(dockApps = list)
+        }
+    }
+
+    fun addBuiltInDockSlot(app: DockAppId) {
+        updateConfig { cfg ->
+            if (cfg.dockItems.any { it.builtInApp == app }) return@updateConfig cfg
+            val next = cfg.dockItems + DockSlotConfig.forBuiltIn(app)
+            cfg.copy(
+                dockItems = next,
+                dockApps = next.mapNotNull { it.builtInApp }.ifEmpty { cfg.dockApps }
+            )
+        }
+        showMessage("${app.label} alt çubuğa eklendi")
+    }
+
+    fun saveDockSlot(slot: DockSlotConfig) {
+        var added = false
+        updateConfig { cfg ->
+            val idx = cfg.dockItems.indexOfFirst { it.id == slot.id }
+            val next = if (idx >= 0) {
+                cfg.dockItems.toMutableList().apply { this[idx] = slot }
+            } else {
+                added = true
+                cfg.dockItems + slot
+            }
+            cfg.copy(
+                dockItems = next,
+                dockApps = next.mapNotNull { it.builtInApp }.ifEmpty { cfg.dockApps }
+            )
+        }
+        showMessage(if (added) "${slot.effectiveLabel} alt çubuğa eklendi" else "${slot.effectiveLabel} güncellendi")
+    }
+
+    fun removeDockSlot(slotId: String) {
+        updateConfig { cfg ->
+            if (cfg.dockItems.size <= 1) {
+                showMessage("Alt çubukta en az bir simge kalmalıdır")
+                cfg
+            } else {
+                val next = cfg.dockItems.filterNot { it.id == slotId }
+                cfg.copy(
+                    dockItems = next,
+                    dockApps = next.mapNotNull { it.builtInApp }.ifEmpty { cfg.dockApps }
+                )
+            }
+        }
+    }
+
+    fun moveDockSlot(slotId: String, direction: Int) {
+        updateConfig { cfg ->
+            val list = cfg.dockItems.toMutableList()
+            val idx = list.indexOfFirst { it.id == slotId }
+            val target = idx + direction
+            if (idx != -1 && target in list.indices) {
+                val temp = list[idx]
+                list[idx] = list[target]
+                list[target] = temp
+            }
+            cfg.copy(
+                dockItems = list,
+                dockApps = list.mapNotNull { it.builtInApp }.ifEmpty { cfg.dockApps }
+            )
+        }
+    }
+
+    fun resetDockToDefault() {
+        updateConfig { cfg ->
+            val defaults = DockSlotConfig.defaultList()
+            cfg.copy(
+                dockItems = defaults,
+                dockApps = defaults.mapNotNull { it.builtInApp },
+                dockIconSizeDp = 48
+            )
+        }
+        showMessage("Alt çubuk varsayılana sıfırlandı")
+    }
+
+    fun onDockSlotClicked(slot: DockSlotConfig) {
+        val target = slot.effectiveTargetScreen
+        val customUrl = slot.webUrl.trim().takeIf {
+            target == AppScreen.BROWSER && it.isNotEmpty()
+        }
+        _uiState.update {
+            it.copy(
+                currentScreen = target,
+                isEditMode = false,
+                browserInitialUrl = if (target == AppScreen.BROWSER) customUrl else it.browserInitialUrl
+            )
+        }
+    }
+
+    // 100% in-theme navigation — never leaves AKCA CAR to open external apps
+    fun onDockAppClicked(app: DockAppId) {
+        when (app) {
+            DockAppId.HOME -> navigateTo(AppScreen.DASHBOARD)
+            DockAppId.MAPS -> navigateTo(AppScreen.NAV)
+            DockAppId.MUSIC -> navigateTo(AppScreen.MEDIA)
+            DockAppId.PHONE -> navigateTo(AppScreen.PHONE)
+            DockAppId.MESSAGES -> navigateTo(AppScreen.MESSAGES)
+            DockAppId.BROWSER -> _uiState.update { it.copy(currentScreen = AppScreen.BROWSER, isEditMode = false, browserInitialUrl = null) }
+            DockAppId.THEMES -> navigateTo(AppScreen.THEMES)
+            DockAppId.SETTINGS -> navigateTo(AppScreen.CUSTOMIZE)
+            DockAppId.STUDIO -> navigateTo(AppScreen.CUSTOMIZE)
+            DockAppId.APPS -> navigateTo(AppScreen.APPS)
+        }
+    }
+
+    fun saveRecentNumber(number: String) {
+        val clean = number.trim()
+        if (clean.isEmpty()) return
+        val next = (listOf(clean) + _uiState.value.recentNumbers.filter { it != clean }).take(15)
+        _uiState.update { it.copy(recentNumbers = next, snackbarMessage = "$clean kaydedildi") }
+        viewModelScope.launch {
+            repository.saveRecentNumbers(next)
+        }
+    }
+
+    fun addQuickNote(note: String) {
+        val clean = note.trim()
+        if (clean.isEmpty()) return
+        val next = (listOf(clean) + _uiState.value.quickNotes.filter { it != clean }).take(20)
+        _uiState.update { it.copy(quickNotes = next, snackbarMessage = "Not eklendi") }
+        viewModelScope.launch {
+            repository.saveQuickNotes(next)
+        }
+    }
+
+    fun deleteQuickNote(note: String) {
+        val next = _uiState.value.quickNotes.filter { it != note }
+        _uiState.update { it.copy(quickNotes = next, snackbarMessage = "Not silindi") }
+        viewModelScope.launch {
+            repository.saveQuickNotes(next)
+        }
+    }
+
+    fun addLocalTracks(tracks: List<LocalTrack>) {
+        if (tracks.isEmpty()) return
+        val existing = _uiState.value.playlist
+        val startIndex = existing.size
+        val merged = existing + tracks
+        _uiState.update {
+            it.copy(playlist = merged, snackbarMessage = "${tracks.size} ses dosyası eklendi")
+        }
+        if (_uiState.value.currentTrackIndex < 0) {
+            selectTrackAt(startIndex)
+        }
+    }
+
+    fun selectTrackAt(index: Int) {
+        val list = _uiState.value.playlist
+        if (index !in list.indices) return
+        val track = list[index]
+        _uiState.update {
+            it.copy(
+                currentTrackIndex = index,
+                mediaPositionMs = 0,
+                mediaDurationMs = 0,
+                isMediaPlaying = false
+            )
+        }
+        localPlayer.playUri(
+            uriString = track.uriString,
+            onPrepared = { dur ->
+                _uiState.update {
+                    it.copy(isMediaPlaying = true, mediaDurationMs = dur, mediaPositionMs = 0)
+                }
+            },
+            onError = { msg ->
+                _uiState.update { it.copy(isMediaPlaying = false, snackbarMessage = msg) }
+            }
+        )
+    }
+
+    fun seekMediaTo(positionMs: Int) {
+        if (_uiState.value.currentTrackIndex >= 0) {
+            localPlayer.seekTo(positionMs)
+            _uiState.update { it.copy(mediaPositionMs = positionMs) }
+        }
+    }
+
+    fun togglePlayPause() {
+        if (_uiState.value.currentTrackIndex >= 0 && _uiState.value.playlist.isNotEmpty()) {
+            val nowPlaying = localPlayer.togglePlayPause()
+            _uiState.update { it.copy(isMediaPlaying = nowPlaying) }
+        } else {
+            mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            _uiState.update { it.copy(isMediaPlaying = !it.isMediaPlaying) }
+        }
+    }
+
+    private fun playNextLocalOrSystem() {
+        val list = _uiState.value.playlist
+        val cur = _uiState.value.currentTrackIndex
+        if (cur >= 0 && list.isNotEmpty()) {
+            val nextIdx = (cur + 1) % list.size
+            selectTrackAt(nextIdx)
+        } else {
+            mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+        }
+    }
+
+    fun nextTrack() {
+        playNextLocalOrSystem()
+    }
+
+    fun previousTrack() {
+        val list = _uiState.value.playlist
+        val cur = _uiState.value.currentTrackIndex
+        if (cur >= 0 && list.isNotEmpty()) {
+            val prevIdx = if (cur - 1 < 0) list.lastIndex else cur - 1
+            selectTrackAt(prevIdx)
+        } else {
+            mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+        }
+    }
+
+    fun adjustVolume(delta: Int) {
+        val next = mediaHelper.adjustVolume(delta)
+        _uiState.update { it.copy(volumeFraction = next) }
+    }
+
+    fun setVolumeFraction(fraction: Float) {
+        val next = mediaHelper.setVolumeFraction(fraction)
+        _uiState.update { it.copy(volumeFraction = next) }
+    }
+
+    fun setGpsSpeedEnabled(enabled: Boolean) {
+        updateConfig { it.copy(gpsSpeedEnabled = enabled) }
+        if (enabled) {
+            startGpsInternal()
+        } else {
+            gpsTracker.stop()
+            _uiState.update {
+                it.copy(gpsTelemetry = GpsTelemetry(hasPermission = gpsTracker.hasLocationPermission(), statusText = "GPS Kapalı"))
+            }
+        }
+    }
+
+    fun onLocationPermissionResult(granted: Boolean) {
+        if (granted) {
+            updateConfig { it.copy(gpsSpeedEnabled = true) }
+            startGpsInternal()
+            showMessage("Canlı GPS hız ölçümü aktif")
+        } else {
+            updateConfig { it.copy(gpsSpeedEnabled = false) }
+            _uiState.update {
+                it.copy(
+                    gpsTelemetry = GpsTelemetry(hasPermission = false, statusText = "Konum İzni Verilmedi"),
+                    snackbarMessage = "Canlı hız için konum izni gerekli"
+                )
+            }
+        }
+    }
+
+    private fun startGpsInternal() {
+        gpsTracker.start { telemetry ->
+            _uiState.update { it.copy(gpsTelemetry = telemetry) }
+        }
+    }
+
+    fun exportPresetCode(): String = PresetShareCodec.encode(_uiState.value.config)
+
+    fun importPresetCode(rawCode: String): Boolean {
+        val decoded = PresetShareCodec.decode(rawCode) ?: run {
+            showMessage("Geçersiz tema kodu")
+            return false
+        }
+        updateConfig { decoded }
+        showMessage("Tema kodu başarıyla yüklendi")
+        return true
+    }
+
+    fun resetConfig() {
+        _uiState.update { it.copy(config = CockpitConfig(), isEditMode = false, snackbarMessage = "Varsayılan ayarlara dönüldü") }
+        viewModelScope.launch {
+            repository.resetAllConfig()
+        }
+    }
+
+    fun checkCatalogUpdates(silent: Boolean = false) {
+        if (_uiState.value.isCheckingUpdates) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCheckingUpdates = true,
+                    updateStatusMessage = if (silent) it.updateStatusMessage else "Güncelleme kontrol ediliyor..."
+                )
+            }
+
+            val currentVersion = _uiState.value.syncMeta.version
+            when (val result = catalogUpdater.checkForUpdates(currentVersion)) {
+                is CatalogUpdateResult.Updated -> {
+                    repository.saveRemoteCatalog(result.version, result.presets)
+                    val merged = result.presets.ifEmpty { _uiState.value.remotePresets }
+                    val msg = if (result.presets.isNotEmpty()) {
+                        "${result.presets.size} yeni tema paketi güncellendi (v${result.version})"
+                    } else {
+                        "Tema kataloğu v${result.version} sürümüne güncellendi"
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdates = false,
+                            remotePresets = merged,
+                            syncMeta = CatalogSyncMeta(
+                                version = result.version,
+                                lastCheckedMillis = System.currentTimeMillis(),
+                                remotePresetCount = merged.size
+                            ),
+                            updateStatusMessage = "Sürüm v${result.version} • Güncel",
+                            snackbarMessage = if (silent && result.presets.isEmpty()) it.snackbarMessage else msg
+                        )
+                    }
+                }
+                is CatalogUpdateResult.UpToDate -> {
+                    repository.touchLastChecked()
+                    val msg = "Tüm temalar güncel (v${result.version})"
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdates = false,
+                            syncMeta = it.syncMeta.copy(lastCheckedMillis = System.currentTimeMillis()),
+                            updateStatusMessage = msg,
+                            snackbarMessage = if (silent) it.snackbarMessage else msg
+                        )
+                    }
+                }
+                CatalogUpdateResult.LocalOnly -> {
+                    val msg = "Sürüm v$currentVersion • Yerel paket güncel"
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdates = false,
+                            updateStatusMessage = msg,
+                            snackbarMessage = if (silent) it.snackbarMessage else msg
+                        )
+                    }
+                }
+                is CatalogUpdateResult.Failed -> {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdates = false,
+                            updateStatusMessage = "Sürüm v$currentVersion • Çevrimdışı",
+                            snackbarMessage = if (silent) it.snackbarMessage else result.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

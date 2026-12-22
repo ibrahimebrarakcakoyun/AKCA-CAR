@@ -1,0 +1,1073 @@
+package com.example.ui.screens
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.model.ThemePreset
+import com.example.model.BuiltInCatalog
+import com.example.model.CockpitConfig
+import com.example.model.CockpitFont
+import com.example.model.DockAppId
+import com.example.model.DockPosition
+import com.example.model.GaugeStyle
+import com.example.model.IconShapeStyle
+import com.example.model.LayoutMode
+import com.example.model.SpeedUnit
+import com.example.model.WidgetId
+import com.example.ui.components.CockpitCard
+import com.example.ui.components.shapeForIconStyle
+import com.example.ui.theme.LocalCockpitTokens
+import com.example.ui.theme.StatusAmber
+import com.example.ui.theme.StatusGreen
+import com.example.ui.theme.fontFamilyFor
+import com.example.viewmodel.CockpitUiState
+import kotlin.math.roundToInt
+
+@Composable
+private fun SectionHeader(title: String) {
+    val tokens = LocalCockpitTokens.current
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        color = tokens.onSurface,
+        fontWeight = FontWeight.SemiBold
+    )
+}
+
+@Composable
+private fun LabeledSlider(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit
+) {
+    val tokens = LocalCockpitTokens.current
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(text = label, style = MaterialTheme.typography.bodyMedium, color = tokens.onSurface)
+            Text(text = valueText, style = MaterialTheme.typography.labelSmall, color = tokens.primary)
+        }
+        Slider(value = value, onValueChange = onValueChange, valueRange = range)
+    }
+}
+
+@Composable
+private fun OptionPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalCockpitTokens.current
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) tokens.primary else tokens.muted.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, if (selected) tokens.primary else tokens.muted.copy(alpha = 0.22f)),
+        modifier = modifier
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else tokens.onSurface,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+        )
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    label: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val tokens = LocalCockpitTokens.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = tokens.onSurface)
+            if (subtitle != null) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = tokens.muted)
+            }
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+fun ThemesQuickTab(
+    uiState: CockpitUiState,
+    onSelectPreset: (ThemePreset) -> Unit,
+    onOpenFullThemes: () -> Unit,
+    onExportCode: () -> String,
+    onImportCode: (String) -> Boolean,
+    onNotify: (String) -> Unit
+) {
+    val tokens = LocalCockpitTokens.current
+    val context = LocalContext.current
+    var showImportDialog by remember { mutableStateOf(false) }
+    var importText by remember { mutableStateOf("") }
+    var exportedCode by remember { mutableStateOf<String?>(null) }
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SectionHeader("Hazır Kokpit Temaları")
+                TextButton(
+                    onClick = onOpenFullThemes,
+                    modifier = Modifier.testTag("settings_open_full_themes_button")
+                ) {
+                    Icon(Icons.Filled.OpenInFull, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Tümünü Gör")
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                uiState.allPresets.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pair.forEach { preset ->
+                            val selected = uiState.config.activePresetId == preset.id
+                            val primary = Color(preset.primaryHex)
+                            val secondary = Color(preset.secondaryHex)
+                            val bg = Color(preset.backgroundHex)
+                            val wp = BuiltInCatalog.wallpaperDrawable(preset.wallpaperId)
+
+                            Surface(
+                                onClick = { onSelectPreset(preset) },
+                                shape = RoundedCornerShape(14.dp),
+                                color = tokens.surface.copy(alpha = 0.85f),
+                                border = BorderStroke(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) tokens.primary else tokens.muted.copy(alpha = 0.22f)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_preset_${preset.id}")
+                            ) {
+                                Column {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(58.dp)
+                                            .background(bg)
+                                    ) {
+                                        if (wp != null) {
+                                            Image(
+                                                painter = painterResource(wp),
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomStart)
+                                                .padding(8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Box(Modifier.size(12.dp).clip(CircleShape).background(primary))
+                                            Box(Modifier.size(12.dp).clip(CircleShape).background(secondary))
+                                        }
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Filled.CheckCircle,
+                                                contentDescription = "Aktif",
+                                                tint = tokens.primary,
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(6.dp)
+                                                    .size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                        Text(
+                                            text = preset.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = if (selected) tokens.primary else tokens.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = preset.subtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = tokens.muted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionHeader("Tema Kodu Paylaşımı & Yedek")
+            Text(
+                text = "Tüm renk, widget ve yerleşim ayarlarınızı tek bir kodla saklayın veya başka bir araca aktarın.",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.muted
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { exportedCode = onExportCode() },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Filled.Upload, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Dışa Aktar")
+                }
+                Button(
+                    onClick = { showImportDialog = true },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Filled.Download, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Kod Yükle")
+                }
+            }
+        }
+    }
+
+    if (exportedCode != null) {
+        val code = exportedCode!!
+        AlertDialog(
+            onDismissRequest = { exportedCode = null },
+            title = { Text("Tema Kodu Hazır") },
+            text = {
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = {},
+                    readOnly = true,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("AKCA CAR Tema", code))
+                    onNotify("Tema kodu panoya kopyalandı")
+                    exportedCode = null
+                }) {
+                    Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Kopyala")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { exportedCode = null }) { Text("Kapat") }
+            }
+        )
+    }
+
+    if (showImportDialog) {
+        AlertDialog(
+            onDismissRequest = { showImportDialog = false },
+            title = { Text("Tema Kodu Yükle") },
+            text = {
+                OutlinedTextField(
+                    value = importText,
+                    onValueChange = { importText = it },
+                    placeholder = { Text("AD1:...") },
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (onImportCode(importText)) {
+                        importText = ""
+                        showImportDialog = false
+                    }
+                }) {
+                    Text("Uygula")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportDialog = false }) { Text("İptal") }
+            }
+        )
+    }
+}
+
+@Composable
+fun AppearanceTab(
+    uiState: CockpitUiState,
+    onAccent: (Long) -> Unit,
+    onCustomColors: (primary: Long?, secondary: Long?, bg: Long?, surface: Long?, isLight: Boolean?) -> Unit,
+    onSelectWallpaper: (String) -> Unit,
+    onPickPhoto: () -> Unit,
+    onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit
+) {
+    val cfg = uiState.config
+    val tokens = LocalCockpitTokens.current
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionHeader("Ana Vurgu Rengi")
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                BuiltInCatalog.accentSwatches.forEach { (name, hex) ->
+                    val selected = cfg.effectivePrimary() == Color(hex)
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color(hex))
+                            .clickable { onAccent(hex) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (selected) {
+                            Icon(
+                                Icons.Filled.Check,
+                                contentDescription = name,
+                                tint = if (Color(hex).luminance() > 0.55f) Color.Black else Color.White
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionHeader("İkincil Renk (Gradyan)")
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                BuiltInCatalog.accentSwatches.forEach { (name, hex) ->
+                    val selected = cfg.effectiveSecondary() == Color(hex)
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color(hex))
+                            .clickable { onCustomColors(null, hex, null, null, null) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (selected) {
+                            Icon(Icons.Filled.Check, name, tint = if (Color(hex).luminance() > 0.55f) Color.Black else Color.White)
+                        }
+                    }
+                }
+            }
+
+            SectionHeader("Arka Plan Zemini")
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                BuiltInCatalog.bgSwatches.forEach { (name, hex) ->
+                    val c = Color(hex)
+                    val selected = cfg.effectiveBg() == c
+                    val surfaceAuto = if (c.luminance() > 0.5f) 0xFFFFFFFFL else (hex + 0x000A0C10L).coerceAtMost(0xFF282C34L)
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(c)
+                            .clickable {
+                                onCustomColors(null, null, hex, surfaceAuto, c.luminance() > 0.5f)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (selected) {
+                            Icon(Icons.Filled.Check, name, tint = if (c.luminance() > 0.5f) Color.Black else Color.White)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionHeader("Duvar Kağıdı")
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                BuiltInCatalog.wallpapers.forEach { wp ->
+                    val selected = cfg.wallpaperId == wp.id
+                    Surface(
+                        onClick = { onSelectWallpaper(wp.id) },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(
+                            if (selected) 2.dp else 1.dp,
+                            if (selected) tokens.primary else tokens.muted.copy(alpha = 0.28f)
+                        ),
+                        modifier = Modifier.size(width = 112.dp, height = 70.dp)
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize().background(tokens.background)) {
+                            if (wp.drawableRes != null) {
+                                Image(
+                                    painter = painterResource(wp.drawableRes),
+                                    contentDescription = wp.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.35f))
+                                    .padding(6.dp)
+                            ) {
+                                Text(
+                                    text = wp.name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    modifier = Modifier.align(Alignment.BottomStart)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            OutlinedButton(
+                onClick = onPickPhoto,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("pick_custom_wallpaper_button")
+            ) {
+                Icon(Icons.Filled.AddPhotoAlternate, null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Galeriden Kendi Fotoğrafını Seç")
+            }
+        }
+    }
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader("Kartlar & Işık Efektleri")
+            LabeledSlider(
+                label = "Duvar Kağıdı Karartma",
+                valueText = "${(cfg.wallpaperDim * 100).roundToInt()}%",
+                value = cfg.wallpaperDim,
+                range = 0f..0.8f
+            ) { v -> onMutate { it.copy(wallpaperDim = v) } }
+
+            LabeledSlider(
+                label = "Kart Saydamlığı",
+                valueText = "${(cfg.cardOpacity * 100).roundToInt()}%",
+                value = cfg.cardOpacity,
+                range = 0.35f..1f
+            ) { v -> onMutate { it.copy(cardOpacity = v) } }
+
+            LabeledSlider(
+                label = "Köşe Yumuşaklığı",
+                valueText = "${cfg.cornerRadiusDp} dp",
+                value = cfg.cornerRadiusDp.toFloat(),
+                range = 4f..32f
+            ) { v -> onMutate { it.copy(cornerRadiusDp = v.roundToInt()) } }
+
+            LabeledSlider(
+                label = "Çerçeve Parlama",
+                valueText = "${(cfg.borderGlow * 100).roundToInt()}%",
+                value = cfg.borderGlow,
+                range = 0f..1f
+            ) { v -> onMutate { it.copy(borderGlow = v) } }
+
+            SwitchRow(
+                label = "Ortam Işığı Gradyanı",
+                checked = cfg.ambientGlowEnabled,
+                onCheckedChange = { checked -> onMutate { it.copy(ambientGlowEnabled = checked) } }
+            )
+        }
+    }
+}
+
+@Composable
+fun LayoutTab(
+    uiState: CockpitUiState,
+    onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit
+) {
+    val cfg = uiState.config
+    val tokens = LocalCockpitTokens.current
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionHeader("Auto-Layout (Otomatik Ekran Uyumu)")
+            Text(
+                text = "Her multimedya boyutuna (7\"-12.3\", yatay, kare, dikey) otomatik uyum sağlar. İsterseniz yerleşimi sabitleyebilirsiniz.",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.muted
+            )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LayoutMode.entries.forEach { mode ->
+                    OptionPill(
+                        label = mode.label,
+                        selected = cfg.layoutMode == mode,
+                        onClick = { onMutate { it.copy(layoutMode = mode) } }
+                    )
+                }
+            }
+            Text(
+                text = cfg.layoutMode.description,
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.primary
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(82.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(tokens.background.copy(alpha = 0.7f))
+                    .padding(10.dp)
+            ) {
+                when (cfg.layoutMode) {
+                    LayoutMode.WIDE, LayoutMode.AUTO -> Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(8.dp)).background(tokens.primary.copy(alpha = 0.25f)))
+                        Column(Modifier.weight(1f).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(tokens.secondary.copy(alpha = 0.28f)))
+                            Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(tokens.muted.copy(alpha = 0.28f)))
+                        }
+                    }
+                    LayoutMode.SPLIT -> Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(8.dp)).background(tokens.primary.copy(alpha = 0.25f)))
+                        Box(Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(8.dp)).background(tokens.secondary.copy(alpha = 0.25f)))
+                    }
+                    LayoutMode.COMPACT -> Column(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 40.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(tokens.primary.copy(alpha = 0.25f)))
+                        Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(tokens.secondary.copy(alpha = 0.25f)))
+                    }
+                }
+            }
+        }
+    }
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader("Ana Panel & Izgara")
+            SwitchRow(
+                label = "Birleşik Ana Panel (Saat + Hız)",
+                subtitle = "Kapatırsanız saat ve hız ayrı widget kartlarına bölünür ve serbestçe sıralanır",
+                checked = cfg.unifiedHeroStage,
+                onCheckedChange = { checked -> onMutate { it.copy(unifiedHeroStage = checked) } }
+            )
+            if (cfg.unifiedHeroStage) {
+                SwitchRow(
+                    label = "Tarih Satırını Göster",
+                    checked = cfg.heroShowDate,
+                    onCheckedChange = { checked -> onMutate { it.copy(heroShowDate = checked) } }
+                )
+                SwitchRow(
+                    label = "Hız Çubuğunu Göster",
+                    checked = cfg.heroShowSpeedBar,
+                    onCheckedChange = { checked -> onMutate { it.copy(heroShowSpeedBar = checked) } }
+                )
+            }
+        }
+    }
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader("Ölçek & Boşluklar")
+            LabeledSlider(
+                label = "Metin & Gösterge Ölçeği",
+                valueText = "${(cfg.uiScale * 100).roundToInt()}%",
+                value = cfg.uiScale,
+                range = 0.85f..1.2f
+            ) { v -> onMutate { it.copy(uiScale = v) } }
+
+            LabeledSlider(
+                label = "Kartlar Arası Boşluk",
+                valueText = "${cfg.widgetSpacingDp} dp",
+                value = cfg.widgetSpacingDp.toFloat(),
+                range = 6f..20f
+            ) { v -> onMutate { it.copy(widgetSpacingDp = v.roundToInt()) } }
+        }
+    }
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionHeader("Dock Konumu")
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DockPosition.entries.forEach { pos ->
+                    OptionPill(
+                        label = pos.label,
+                        selected = cfg.dockPosition == pos,
+                        onClick = { onMutate { it.copy(dockPosition = pos) } }
+                    )
+                }
+            }
+
+            SectionHeader("İkon Şekli")
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                IconShapeStyle.entries.forEach { style ->
+                    val selected = cfg.iconShape == style
+                    Surface(
+                        onClick = { onMutate { it.copy(iconShape = style) } },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) tokens.primary.copy(alpha = 0.2f) else tokens.muted.copy(alpha = 0.1f),
+                        border = BorderStroke(1.dp, if (selected) tokens.primary else Color.Transparent)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(shapeForIconStyle(style))
+                                    .background(if (selected) tokens.primary else tokens.muted.copy(alpha = 0.35f))
+                            )
+                            Text(style.label, style = MaterialTheme.typography.labelSmall, color = tokens.onSurface)
+                        }
+                    }
+                }
+            }
+
+            SwitchRow(
+                label = "Dock Yazı Etiketleri",
+                checked = cfg.showDockLabels,
+                onCheckedChange = { checked -> onMutate { it.copy(showDockLabels = checked) } }
+            )
+        }
+    }
+}
+
+@Composable
+fun GaugesAndFontTab(
+    uiState: CockpitUiState,
+    onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit
+) {
+    val cfg = uiState.config
+    val tokens = LocalCockpitTokens.current
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionHeader("Hız Göstergesi Stili")
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                GaugeStyle.entries.forEach { style ->
+                    OptionPill(
+                        label = style.label,
+                        selected = cfg.gaugeStyle == style,
+                        onClick = { onMutate { it.copy(gaugeStyle = style) } }
+                    )
+                }
+            }
+
+            SectionHeader("Hız Birimi")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SpeedUnit.entries.forEach { unit ->
+                    OptionPill(
+                        label = unit.label.uppercase(),
+                        selected = cfg.speedUnit == unit,
+                        onClick = { onMutate { it.copy(speedUnit = unit) } }
+                    )
+                }
+            }
+        }
+    }
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionHeader("Yazı Tipi (Kokpit Fontu)")
+            CockpitFont.entries.forEach { font ->
+                val selected = cfg.fontFamily == font
+                Surface(
+                    onClick = { onMutate { it.copy(fontFamily = font) } },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) tokens.primary.copy(alpha = 0.16f) else tokens.muted.copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, if (selected) tokens.primary else Color.Transparent),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${font.label}  •  128 km/s",
+                            fontFamily = fontFamilyFor(font),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = tokens.onSurface
+                        )
+                        if (selected) {
+                            Icon(Icons.Filled.Check, null, tint = tokens.primary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionHeader("Saat & Karşılama")
+            SwitchRow(
+                label = "24 Saat Formatı",
+                checked = cfg.clock24h,
+                onCheckedChange = { checked -> onMutate { it.copy(clock24h = checked) } }
+            )
+            SwitchRow(
+                label = "Saniyeyi Göster",
+                checked = cfg.showSeconds,
+                onCheckedChange = { checked -> onMutate { it.copy(showSeconds = checked) } }
+            )
+            SwitchRow(
+                label = "Karşılama Satırı",
+                checked = cfg.showGreeting,
+                onCheckedChange = { checked -> onMutate { it.copy(showGreeting = checked) } }
+            )
+            OutlinedTextField(
+                value = cfg.driverName,
+                onValueChange = { v -> onMutate { it.copy(driverName = v.take(24)) } },
+                label = { Text("Sürücü Adı") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = cfg.carModel,
+                onValueChange = { v -> onMutate { it.copy(carModel = v.take(32)) } },
+                label = { Text("Araç Modeli / Kokpit Adı") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+fun WidgetsAndDockTab(
+    uiState: CockpitUiState,
+    onToggleWidget: (WidgetId) -> Unit,
+    onMoveWidget: (WidgetId, Int) -> Unit,
+    onToggleShortcutApp: (DockAppId) -> Unit,
+    onMoveShortcutApp: (DockAppId, Int) -> Unit,
+    onToggleDockApp: (DockAppId) -> Unit,
+    onMoveDockApp: (DockAppId, Int) -> Unit,
+    onOpenDockCustomizer: () -> Unit,
+    onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit
+) {
+    val cfg = uiState.config
+    val tokens = LocalCockpitTokens.current
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader("Ana Ekran Widget'ları & Sıra")
+            Text(
+                text = "İstediğiniz widget'ı açın, kapatın veya sıralayın. Klima paneli opsiyoneldir; dijital kliması olmayan araçlarda kapalı bırakabilirsiniz.",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.muted
+            )
+            cfg.widgetOrder.forEachIndexed { idx, widget ->
+                val enabled = widget in cfg.enabledWidgets
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                        Text(widget.label, style = MaterialTheme.typography.bodyLarge, color = tokens.onSurface)
+                        Text(widget.subtitle, style = MaterialTheme.typography.bodySmall, color = tokens.muted)
+                    }
+                    IconButton(onClick = { onMoveWidget(widget, -1) }, enabled = idx > 0) {
+                        Icon(Icons.Filled.ArrowUpward, contentDescription = "Yukarı Taşı", tint = if (idx > 0) tokens.primary else tokens.muted.copy(alpha = 0.3f))
+                    }
+                    IconButton(onClick = { onMoveWidget(widget, 1) }, enabled = idx < cfg.widgetOrder.lastIndex) {
+                        Icon(Icons.Filled.ArrowDownward, contentDescription = "Aşağı Taşı", tint = if (idx < cfg.widgetOrder.lastIndex) tokens.primary else tokens.muted.copy(alpha = 0.3f))
+                    }
+                    Switch(checked = enabled, onCheckedChange = { onToggleWidget(widget) })
+                }
+            }
+            SwitchRow(
+                label = "Birleşik Ana Panel",
+                subtitle = "Saat ve hızı tek kartta birleştir (kapalıysa her biri bağımsız taşınır)",
+                checked = cfg.unifiedHeroStage,
+                onCheckedChange = { checked -> onMutate { it.copy(unifiedHeroStage = checked) } }
+            )
+        }
+    }
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader("Hızlı Kısayollar Kartı")
+            Text(
+                text = "Kısayol widget'ının içinde görünecek tema içi düğmeleri seçin ve sıralayın (1–4 öğe).",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.muted
+            )
+            DockAppId.entries.filter { it != DockAppId.HOME }.forEach { app ->
+                val idx = cfg.shortcutApps.indexOf(app)
+                val included = idx != -1
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(app.label, style = MaterialTheme.typography.bodyLarge, color = tokens.onSurface, modifier = Modifier.weight(1f))
+                    if (included) {
+                        IconButton(onClick = { onMoveShortcutApp(app, -1) }, enabled = idx > 0) {
+                            Icon(Icons.Filled.ArrowUpward, "Yukarı", tint = if (idx > 0) tokens.primary else tokens.muted.copy(alpha = 0.3f))
+                        }
+                        IconButton(onClick = { onMoveShortcutApp(app, 1) }, enabled = idx < cfg.shortcutApps.lastIndex) {
+                            Icon(Icons.Filled.ArrowDownward, "Aşağı", tint = if (idx < cfg.shortcutApps.lastIndex) tokens.primary else tokens.muted.copy(alpha = 0.3f))
+                        }
+                    }
+                    Switch(checked = included, onCheckedChange = { onToggleShortcutApp(app) })
+                }
+            }
+        }
+    }
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionHeader("Alt Çubuk (Dock) Özelleştirme")
+            Text(
+                text = "Alt çubuktaki tüm öğeleri (Ana, Stüdyo ve Tümü dahil) sıralayabilir, kaldırabilir, galeriden veya simge listesinden özel uygulama simgesi ekleyebilirsiniz.",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.muted
+            )
+            androidx.compose.material3.Button(
+                onClick = onOpenDockCustomizer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Alt Çubuğu Tamamen Düzenle (${cfg.dockItems.size} öğe)")
+            }
+            Text(
+                text = "İpucu: Ana ekrandaki alt çubuğun herhangi bir simgesine uzun basarak da doğrudan düzenleme penceresini açabilirsiniz.",
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.primary
+            )
+        }
+    }
+}
+
+@Composable
+fun SystemAndSensorsTab(
+    uiState: CockpitUiState,
+    onRequestGps: () -> Unit,
+    onDisableGps: () -> Unit,
+    onVolumeSlider: (Float) -> Unit,
+    onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit,
+    onCheckUpdates: () -> Unit,
+    onResetAll: () -> Unit
+) {
+    val cfg = uiState.config
+    val tokens = LocalCockpitTokens.current
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionHeader("Canlı GPS Hız Ölçer")
+            SwitchRow(
+                label = uiState.gpsTelemetry.statusText,
+                subtitle = "Gerçek cihaz konum verisini kullanır",
+                checked = cfg.gpsSpeedEnabled,
+                onCheckedChange = { enabled -> if (enabled) onRequestGps() else onDisableGps() }
+            )
+            if (uiState.gpsTelemetry.hasFix) {
+                Text(
+                    text = "Canlı bağlantı aktif",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = StatusGreen
+                )
+            }
+        }
+    }
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SectionHeader("Gösterge Önizleme Testi")
+                Surface(shape = RoundedCornerShape(50), color = StatusAmber.copy(alpha = 0.2f)) {
+                    Text("ÖNİZLEME", style = MaterialTheme.typography.labelSmall, color = StatusAmber, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                }
+            }
+            Text(
+                text = "Park halindeyken hız göstergesi tasarımını test etmek için kullanılır. Gerçek GPS verisi değildir.",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.muted
+            )
+            SwitchRow(
+                label = "Önizleme Modunu Aç",
+                checked = cfg.previewSpeedMode,
+                onCheckedChange = { on -> onMutate { it.copy(previewSpeedMode = on) } }
+            )
+            if (cfg.previewSpeedMode) {
+                LabeledSlider(
+                    label = "Test Hızı",
+                    valueText = "${cfg.previewSpeedKmh} km/s",
+                    value = cfg.previewSpeedKmh.toFloat(),
+                    range = 0f..220f
+                ) { v -> onMutate { it.copy(previewSpeedKmh = v.roundToInt()) } }
+            }
+        }
+    }
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader("Ekran Karartıcı & Ses")
+            LabeledSlider(
+                label = "Gece Ekran Karartıcı (Uygulama İçi)",
+                valueText = "${(cfg.nightDimmer * 100).roundToInt()}%",
+                value = cfg.nightDimmer,
+                range = 0f..0.7f
+            ) { v -> onMutate { it.copy(nightDimmer = v) } }
+
+            LabeledSlider(
+                label = "Sistem Medya Sesi",
+                valueText = "${(uiState.volumeFraction * 100).roundToInt()}%",
+                value = uiState.volumeFraction,
+                range = 0f..1f,
+                onValueChange = onVolumeSlider
+            )
+        }
+    }
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                if (uiState.isCheckingUpdates) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = tokens.primary)
+                } else {
+                    Icon(Icons.Filled.CloudSync, null, tint = tokens.primary)
+                }
+                Column {
+                    Text("Tema Kataloğu Sürümü", style = MaterialTheme.typography.titleMedium, color = tokens.onSurface)
+                    Text(uiState.updateStatusMessage, style = MaterialTheme.typography.bodySmall, color = tokens.muted)
+                }
+            }
+            OutlinedButton(onClick = onCheckUpdates, enabled = !uiState.isCheckingUpdates) {
+                Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Yenile")
+            }
+        }
+    }
+
+    Button(
+        onClick = onResetAll,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(50.dp)
+            .testTag("reset_all_config_button")
+    ) {
+        Text("Tüm Ayarları Varsayılana Sıfırla")
+    }
+}

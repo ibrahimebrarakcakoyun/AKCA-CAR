@@ -1,0 +1,366 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.R
+import com.example.model.AppScreen
+import com.example.model.DockPosition
+import com.example.model.DockSlotConfig
+import com.example.model.IconShapeStyle
+import com.example.ui.theme.LocalCockpitTokens
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+fun shapeForIconStyle(style: IconShapeStyle): Shape = when (style) {
+    IconShapeStyle.CIRCLE -> CircleShape
+    IconShapeStyle.SQUIRCLE -> RoundedCornerShape(14.dp)
+    IconShapeStyle.SHARP -> RoundedCornerShape(4.dp)
+    IconShapeStyle.HEXAGON -> GenericShape { size, _ ->
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val r = minOf(cx, cy)
+        for (i in 0 until 6) {
+            val angle = (PI / 3.0 * i - PI / 6.0)
+            val x = cx + (r * cos(angle)).toFloat()
+            val y = cy + (r * sin(angle)).toFloat()
+            if (i == 0) moveTo(x, y) else lineTo(x, y)
+        }
+        close()
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun CockpitDock(
+    items: List<DockSlotConfig>,
+    position: DockPosition,
+    iconShape: IconShapeStyle,
+    iconSizeDp: Int,
+    showLabels: Boolean,
+    currentScreen: AppScreen,
+    isEditMode: Boolean,
+    onSlotClick: (DockSlotConfig) -> Unit,
+    onCustomizeDock: () -> Unit,
+    onEditSlot: (DockSlotConfig) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalCockpitTokens.current
+    val haptics = LocalHapticFeedback.current
+    val isVertical = position == DockPosition.LEFT || position == DockPosition.RIGHT
+    val isFloating = position == DockPosition.FLOATING
+    val containerShape = when {
+        isFloating -> RoundedCornerShape(30.dp)
+        isVertical -> RoundedCornerShape(tokens.cornerRadius)
+        else -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    }
+
+    val containerModifier = if (isVertical) {
+        modifier
+            .fillMaxHeight()
+            .padding(vertical = 8.dp)
+    } else {
+        modifier
+            .fillMaxWidth()
+            .then(if (isFloating) Modifier.padding(horizontal = 16.dp, vertical = 8.dp) else Modifier)
+    }
+
+    val borderCol = if (tokens.isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.08f)
+
+    Surface(
+        modifier = containerModifier
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .clip(containerShape)
+            .combinedClickable(
+                onClick = {},
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onCustomizeDock()
+                }
+            )
+            .testTag("cockpit_dock_bar"),
+        shape = containerShape,
+        color = tokens.surface.copy(alpha = (tokens.cardOpacity + 0.14f).coerceAtMost(0.94f)),
+        border = BorderStroke(0.75.dp, borderCol),
+        tonalElevation = 3.dp
+    ) {
+        if (isVertical) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 6.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items.forEach { slot ->
+                    DockSlotTile(
+                        slot = slot,
+                        isSelected = isSlotSelected(slot, currentScreen),
+                        shapeStyle = iconShape,
+                        iconSizeDp = iconSizeDp,
+                        showLabel = showLabels,
+                        onClick = {
+                            if (isEditMode) onEditSlot(slot) else onSlotClick(slot)
+                        },
+                        onLongClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onCustomizeDock()
+                        }
+                    )
+                }
+                if (isEditMode || items.isEmpty()) {
+                    DockAddButton(
+                        shapeStyle = iconShape,
+                        iconSizeDp = iconSizeDp,
+                        showLabel = showLabels,
+                        onClick = onCustomizeDock
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = if (showLabels) 6.dp else 5.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEach { slot ->
+                    DockSlotTile(
+                        slot = slot,
+                        isSelected = isSlotSelected(slot, currentScreen),
+                        shapeStyle = iconShape,
+                        iconSizeDp = iconSizeDp,
+                        showLabel = showLabels,
+                        onClick = {
+                            if (isEditMode) onEditSlot(slot) else onSlotClick(slot)
+                        },
+                        onLongClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onCustomizeDock()
+                        }
+                    )
+                }
+                if (isEditMode || items.isEmpty()) {
+                    DockAddButton(
+                        shapeStyle = iconShape,
+                        iconSizeDp = iconSizeDp,
+                        showLabel = showLabels,
+                        onClick = onCustomizeDock
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DockSlotTile(
+    slot: DockSlotConfig,
+    isSelected: Boolean,
+    shapeStyle: IconShapeStyle,
+    iconSizeDp: Int,
+    showLabel: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val tokens = LocalCockpitTokens.current
+    val shape = shapeForIconStyle(shapeStyle)
+    val clampedVisual = iconSizeDp.coerceIn(40, 56).dp
+    val label = slot.effectiveLabel
+
+    Column(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(16.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .testTag("dock_slot_${slot.id.lowercase().replace(':', '_')}"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        DockSlotIconVisual(
+            slot = slot,
+            isSelected = isSelected,
+            shape = shape,
+            sizeDp = clampedVisual
+        )
+        if (showLabel) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isSelected) tokens.primary else tokens.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+fun DockSlotIconVisual(
+    slot: DockSlotConfig,
+    isSelected: Boolean,
+    shape: Shape,
+    sizeDp: androidx.compose.ui.unit.Dp
+) {
+    val tokens = LocalCockpitTokens.current
+    val hasCustomImage = !slot.customIconUri.isNullOrBlank()
+    val useBrandLogo = !hasCustomImage && DockIconCatalog.isBrandLogo(slot.iconKey, slot.builtInApp)
+    val bg = if (isSelected) tokens.primary else Color.Transparent
+    val tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else tokens.onSurface.copy(alpha = 0.85f)
+    val innerGlyphSize = (sizeDp.value * 0.48f).coerceIn(18f, 28f).dp
+
+    when {
+        hasCustomImage -> {
+            Surface(
+                shape = shape,
+                color = Color.Transparent,
+                border = BorderStroke(
+                    width = if (isSelected) 2.dp else 1.dp,
+                    color = if (isSelected) tokens.primary else tokens.muted.copy(alpha = 0.35f)
+                ),
+                modifier = Modifier.size(sizeDp)
+            ) {
+                AsyncImage(
+                    model = slot.customIconUri,
+                    contentDescription = slot.effectiveLabel,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().clip(shape)
+                )
+            }
+        }
+        useBrandLogo -> {
+            Surface(
+                shape = shape,
+                color = Color.Transparent,
+                border = BorderStroke(
+                    width = if (isSelected) 2.dp else 1.dp,
+                    color = if (isSelected) tokens.primary else tokens.muted.copy(alpha = 0.3f)
+                ),
+                modifier = Modifier.size(sizeDp)
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_akca_icon),
+                    contentDescription = slot.effectiveLabel,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().clip(shape)
+                )
+            }
+        }
+        else -> {
+            Box(
+                modifier = Modifier
+                    .size(sizeDp)
+                    .clip(shape)
+                    .background(bg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = DockIconCatalog.resolveIcon(slot.iconKey, slot.builtInApp),
+                    contentDescription = slot.effectiveLabel,
+                    tint = tint,
+                    modifier = Modifier.size(innerGlyphSize)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DockAddButton(
+    shapeStyle: IconShapeStyle,
+    iconSizeDp: Int,
+    showLabel: Boolean,
+    onClick: () -> Unit
+) {
+    val tokens = LocalCockpitTokens.current
+    val shape = shapeForIconStyle(shapeStyle)
+    val visualSize = iconSizeDp.coerceIn(40, 56).dp
+
+    Column(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(16.dp))
+            .combinedClickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .testTag("dock_add_custom_button"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Surface(
+            shape = shape,
+            color = tokens.primary.copy(alpha = 0.16f),
+            border = BorderStroke(1.2.dp, tokens.primary.copy(alpha = 0.6f)),
+            modifier = Modifier.size(visualSize)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = "Simge Ekle",
+                    tint = tokens.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+        if (showLabel) {
+            Text(
+                text = "Ekle",
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.primary,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+private fun isSlotSelected(slot: DockSlotConfig, screen: AppScreen): Boolean =
+    slot.effectiveTargetScreen == screen

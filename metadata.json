@@ -1,0 +1,6 @@
+{
+  "name": "AKCA CAR",
+  "description": "AKCA CAR — Araç multimedya sistemleri için sabit ekranlı, otomatik yatay/dikey uyumlu, tüm özellikleri açık ve tamamen tema içinde çalışan araç başlatıcısı.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
