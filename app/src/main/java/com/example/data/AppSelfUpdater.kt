@@ -25,7 +25,8 @@ data class AppUpdateInfo(
     val apkUrl: String,
     val sha256: String,
     val notes: String,
-    val mandatory: Boolean
+    val mandatory: Boolean,
+    val hasExplicitVersionCode: Boolean = true
 )
 
 sealed interface AppUpdateCheckResult {
@@ -78,8 +79,11 @@ class AppSelfUpdater(private val context: Context) {
                 ?: return@withContext AppUpdateCheckResult.Failed("Sürüm bilgisi okunamadı")
 
             val currentCode = BuildConfig.VERSION_CODE
-            val isNewer = info.versionCode > currentCode ||
-                (info.versionCode == currentCode && isVersionNewer(info.versionName, BuildConfig.VERSION_NAME))
+            val isNewer = if (info.hasExplicitVersionCode) {
+                info.versionCode > currentCode
+            } else {
+                isVersionNewer(info.versionName, BuildConfig.VERSION_NAME)
+            }
 
             if (isNewer && info.apkUrl.startsWith("https://")) {
                 AppUpdateCheckResult.UpdateAvailable(info)
@@ -266,7 +270,8 @@ class AppSelfUpdater(private val context: Context) {
                 apkUrl = apkUrl,
                 sha256 = json.optString("sha256", "").trim(),
                 notes = json.optString("notes", "Performans iyileştirmeleri ve hata düzeltmeleri.").take(500),
-                mandatory = json.optBoolean("mandatory", false)
+                mandatory = json.optBoolean("mandatory", false),
+                hasExplicitVersionCode = json.has("versionCode")
             )
         }
 
@@ -295,7 +300,8 @@ class AppSelfUpdater(private val context: Context) {
             apkUrl = chosenUrl,
             sha256 = "",
             notes = json.optString("body", "Yeni sürüm hazır.").take(500),
-            mandatory = false
+            mandatory = false,
+            hasExplicitVersionCode = false
         )
     }
 

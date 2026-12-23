@@ -40,11 +40,12 @@ jobs:
         env:
           INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
         run: |
-          VER_CODE="${{ github.run_number }}"
+          RUN_NUM="${{ github.run_number }}"
+          VER_CODE="$((100 + RUN_NUM))"
           if [[ -n "$INPUT_VERSION_NAME" ]]; then
             VER_NAME="$INPUT_VERSION_NAME"
           else
-            VER_NAME="1.0.${VER_CODE}"
+            VER_NAME="1.0.${RUN_NUM}"
           fi
           echo "code=${VER_CODE}" >> "$GITHUB_OUTPUT"
           echo "name=${VER_NAME}" >> "$GITHUB_OUTPUT"

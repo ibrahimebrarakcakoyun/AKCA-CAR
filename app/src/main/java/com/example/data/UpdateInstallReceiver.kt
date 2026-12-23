@@ -50,7 +50,18 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                 _events.tryEmit(UpdateInstallEvent.Failed("Cihazda yeterli depolama alanı yok"))
             }
             PackageInstaller.STATUS_FAILURE_CONFLICT -> {
-                _events.tryEmit(UpdateInstallEvent.Failed("Mevcut sürümle imza veya paket çakışması"))
+                val detail = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+                    .orEmpty()
+                    .uppercase()
+                val message = when {
+                    detail.contains("DOWNGRADE") ->
+                        "Cihazda daha yüksek bir sürüm numarası kurulu (eski sürüm üzerine yazılamaz)."
+                    detail.contains("UPDATE_INCOMPATIBLE") || detail.contains("SIGNATURE") ->
+                        "İmza uyuşmuyor: Mevcut uygulamayı bir kez silip bu APK'yı kurun."
+                    else ->
+                        "İmza veya sürüm çakışması: Mevcut uygulamayı bir kez silip yeniden kurun."
+                }
+                _events.tryEmit(UpdateInstallEvent.Failed(message))
             }
             PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> {
                 _events.tryEmit(UpdateInstallEvent.Failed("Güncelleme paketi bu cihazla uyumlu değil"))
