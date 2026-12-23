@@ -74,21 +74,21 @@ fun BootSplashScreen(
     val totalSec = config.bootSplashDurationSec.coerceIn(2, 15)
     val totalMs = totalSec * 1000L
 
-    val logoAlpha = remember { Animatable(0f) }
-    val logoScale = remember { Animatable(0.82f) }
-    val textAlpha = remember { Animatable(0f) }
+    val logoAlpha = remember { Animatable(0.35f) }
+    val logoScale = remember { Animatable(0.90f) }
+    val textAlpha = remember { Animatable(0.20f) }
     val progress = remember { Animatable(0f) }
     var remainingSec by remember(totalSec) { mutableIntStateOf(totalSec) }
 
     LaunchedEffect(totalSec) {
-        logoAlpha.animateTo(1f, animationSpec = tween(650, easing = FastOutSlowInEasing))
+        logoAlpha.animateTo(1f, animationSpec = tween(320, easing = FastOutSlowInEasing))
     }
     LaunchedEffect(totalSec) {
-        logoScale.animateTo(1f, animationSpec = tween(900, easing = FastOutSlowInEasing))
+        logoScale.animateTo(1f, animationSpec = tween(520, easing = FastOutSlowInEasing))
     }
     LaunchedEffect(totalSec) {
-        delay(280L)
-        textAlpha.animateTo(1f, animationSpec = tween(650, easing = FastOutSlowInEasing))
+        delay(80L)
+        textAlpha.animateTo(1f, animationSpec = tween(380, easing = FastOutSlowInEasing))
     }
     LaunchedEffect(totalSec) {
         progress.animateTo(1f, animationSpec = tween(totalMs.toInt(), easing = LinearEasing))

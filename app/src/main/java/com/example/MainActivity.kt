@@ -168,12 +168,37 @@ private fun AkcaCarRoot(
     }
 
     AkcaCarTheme(config = uiState.config) {
-        CockpitWallpaperBackground(config = uiState.config) {
-            Crossfade(
-                targetState = uiState.currentScreen,
-                label = "screen_crossfade",
-                modifier = Modifier.fillMaxSize()
-            ) { screen ->
+        val bootStage = when {
+            !uiState.isConfigLoaded -> 0
+            uiState.showBootSplash -> 1
+            else -> 2
+        }
+        Crossfade(
+            targetState = bootStage,
+            animationSpec = androidx.compose.animation.core.tween(durationMillis = 280),
+            label = "boot_stage_crossfade",
+            modifier = Modifier.fillMaxSize()
+        ) { stage ->
+            when (stage) {
+                0 -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF050811))
+                )
+                1 -> BootSplashScreen(
+                    config = uiState.config,
+                    currentTimeMillis = uiState.currentTimeMillis,
+                    onFinished = {
+                        onRecordInteraction()
+                        viewModel.dismissBootSplash()
+                    }
+                )
+                else -> CockpitWallpaperBackground(config = uiState.config) {
+                    Crossfade(
+                        targetState = uiState.currentScreen,
+                        label = "screen_crossfade",
+                        modifier = Modifier.fillMaxSize()
+                    ) { screen ->
                 when (screen) {
                     AppScreen.DASHBOARD -> DashboardScreen(
                         uiState = uiState,
@@ -443,20 +468,7 @@ private fun AkcaCarRoot(
                     }
                 )
             }
-
-            androidx.compose.animation.AnimatedVisibility(
-                visible = uiState.showBootSplash,
-                enter = androidx.compose.animation.fadeIn(),
-                exit = androidx.compose.animation.fadeOut()
-            ) {
-                BootSplashScreen(
-                    config = uiState.config,
-                    currentTimeMillis = uiState.currentTimeMillis,
-                    onFinished = {
-                        onRecordInteraction()
-                        viewModel.dismissBootSplash()
-                    }
-                )
+                }
             }
         }
     }

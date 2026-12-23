@@ -79,6 +79,7 @@ data class CockpitUiState(
     val isDefaultLauncher: Boolean = true,
     val showDefaultLauncherPrompt: Boolean = false,
     val showBootSplash: Boolean = false,
+    val isConfigLoaded: Boolean = false,
     val showScreensaver: Boolean = false,
     val snackbarMessage: String? = null
 ) {
@@ -137,7 +138,8 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                 it.copy(
                     isDefaultLauncher = isDefault,
                     showDefaultLauncherPrompt = !isDefault,
-                    showBootSplash = savedConfig.bootSplashEnabled
+                    showBootSplash = savedConfig.bootSplashEnabled,
+                    isConfigLoaded = true
                 )
             }
             MediaNotificationListener.setPreferredPackage(getApplication(), savedConfig.defaultMusicAppPackage)
