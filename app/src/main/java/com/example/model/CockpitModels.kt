@@ -119,8 +119,12 @@ data class DockSlotConfig(
     val customLabel: String = "",
     val iconKey: String = "",
     val customIconUri: String? = null,
-    val webUrl: String = ""
+    val webUrl: String = "",
+    val appPackageName: String = ""
 ) {
+    val isExternalApp: Boolean
+        get() = appPackageName.isNotBlank()
+
     val effectiveLabel: String
         get() = customLabel.trim().ifBlank { builtInApp?.label ?: targetLabel(targetScreen) }
 
@@ -149,6 +153,9 @@ data class DockSlotConfig(
             put("customIconUri", customIconUri)
         }
         put("webUrl", webUrl)
+        if (appPackageName.isNotBlank()) {
+            put("appPackageName", appPackageName)
+        }
     }
 
     companion object {
@@ -168,6 +175,14 @@ data class DockSlotConfig(
                 DockAppId.APPS -> AppScreen.APPS
             },
             iconKey = if (app == DockAppId.HOME) "akca_logo" else ""
+        )
+
+        fun forExternalApp(packageName: String, label: String): DockSlotConfig = DockSlotConfig(
+            id = "app:$packageName",
+            builtInApp = null,
+            targetScreen = AppScreen.APPS,
+            customLabel = label.trim().take(20),
+            appPackageName = packageName.trim()
         )
 
         fun targetLabel(screen: AppScreen): String = when (screen) {
@@ -208,7 +223,8 @@ data class DockSlotConfig(
                 customLabel = json.optString("customLabel", "").take(20),
                 iconKey = json.optString("iconKey", ""),
                 customIconUri = uri,
-                webUrl = json.optString("webUrl", "").take(240)
+                webUrl = json.optString("webUrl", "").take(240),
+                appPackageName = json.optString("appPackageName", "").trim()
             )
         }
     }
@@ -446,6 +462,7 @@ data class CockpitConfig(
         DockAppId.MESSAGES,
         DockAppId.BROWSER
     ),
+    val shortcutItems: List<DockSlotConfig> = emptyList(),
     val dockApps: List<DockAppId> = listOf(
         DockAppId.HOME,
         DockAppId.MAPS,
@@ -494,6 +511,9 @@ data class CockpitConfig(
     val climateFanLevel: Int = 2,
     val climateAcOn: Boolean = true
 ) {
+    val effectiveShortcutItems: List<DockSlotConfig>
+        get() = shortcutItems.ifEmpty { shortcutApps.map { DockSlotConfig.forBuiltIn(it) } }
+
     fun effectivePrimary(): Color {
         val preset = BuiltInCatalog.presetById(activePresetId)
         return Color(if (useCustomColors) customPrimaryHex else preset.primaryHex)
@@ -563,6 +583,7 @@ data class CockpitConfig(
         put("widgetOrder", JSONArray(widgetOrder.map { it.name }))
         put("enabledWidgets", JSONArray(enabledWidgets.map { it.name }))
         put("shortcutApps", JSONArray(shortcutApps.map { it.name }))
+        put("shortcutItems", JSONArray(shortcutItems.map { it.toJson(includeLocalUri = true) }))
         put("dockApps", JSONArray(dockApps.map { it.name }))
         put("dockItems", JSONArray(dockItems.map { it.toJson(includeLocalUri = true) }))
         put("dockIconSizeDp", dockIconSizeDp)
@@ -636,6 +657,14 @@ data class CockpitConfig(
                 }.ifEmpty { base.shortcutApps }
             } ?: base.shortcutApps
 
+            val parsedShortcutItems = json.optJSONArray("shortcutItems")?.let { arr ->
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        arr.optJSONObject(i)?.let { DockSlotConfig.fromJson(it) }?.let(::add)
+                    }
+                }
+            } ?: emptyList()
+
             val parsedDock = json.optJSONArray("dockApps")?.let { arr ->
                 buildList {
                     for (i in 0 until arr.length()) {
@@ -686,9 +715,10 @@ data class CockpitConfig(
                 widgetOrder = parsedOrder,
                 enabledWidgets = parsedEnabled,
                 shortcutApps = parsedShortcuts,
+                shortcutItems = parsedShortcutItems,
                 dockApps = parsedDock,
                 dockItems = parsedDockItems,
-                dockIconSizeDp = json.optInt("dockIconSizeDp", base.dockIconSizeDp).coerceIn(40, 56),
+                dockIconSizeDp = json.optInt("dockIconSizeDp", base.dockIconSizeDp).coerceIn(40, 68),
                 driverName = json.optString("driverName", base.driverName).take(24),
                 carModel = json.optString("carModel", base.carModel).take(32),
                 showGreeting = json.optBoolean("showGreeting", base.showGreeting),
@@ -739,6 +769,7 @@ object PresetShareCodec {
             remove("screensaverCustomImageUri")
             remove("gpsSpeedEnabled")
             remove("previewSpeedMode")
+            put("shortcutItems", JSONArray(config.shortcutItems.map { it.toJson(includeLocalUri = false) }))
             put("dockItems", JSONArray(config.dockItems.map { it.toJson(includeLocalUri = false) }))
         }.toString()
         val encoded = Base64.encodeToString(

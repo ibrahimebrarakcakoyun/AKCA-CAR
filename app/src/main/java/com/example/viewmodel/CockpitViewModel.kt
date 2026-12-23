@@ -30,6 +30,7 @@ import com.example.system.DefaultLauncherHelper
 import com.example.system.GpsSpeedTracker
 import com.example.system.LocalAudioPlayer
 import com.example.system.LocalTrack
+import com.example.system.launchAppByPackage
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import androidx.core.net.toUri
@@ -516,30 +517,104 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
 
     fun toggleShortcutApp(app: DockAppId) {
         updateConfig { cfg ->
-            val list = cfg.shortcutApps.toMutableList()
-            if (app in list) {
-                if (list.size > 1) list.remove(app)
+            val list = cfg.effectiveShortcutItems.toMutableList()
+            val existingIdx = list.indexOfFirst { !it.isExternalApp && it.builtInApp == app }
+            if (existingIdx >= 0) {
+                if (list.size > 1) {
+                    list.removeAt(existingIdx)
+                } else {
+                    showMessage("Kısayol kartında en fazla 4, en az 1 düğme olabilir")
+                }
             } else if (list.size < 4) {
-                list.add(app)
+                list.add(DockSlotConfig.forBuiltIn(app))
             } else {
                 showMessage("Kısayol kartında en fazla 4 düğme olabilir")
             }
-            cfg.copy(shortcutApps = list)
+            cfg.copy(
+                shortcutItems = list,
+                shortcutApps = list.mapNotNull { it.builtInApp }
+            )
         }
     }
 
     fun moveShortcutApp(app: DockAppId, direction: Int) {
+        moveShortcutSlot("builtin:${app.name}", direction)
+    }
+
+    fun addExternalAppToShortcuts(packageName: String, label: String) {
+        val cleanPkg = packageName.trim()
+        if (cleanPkg.isEmpty()) return
+        var statusMsg: String? = null
         updateConfig { cfg ->
-            val list = cfg.shortcutApps.toMutableList()
-            val idx = list.indexOf(app)
+            val list = cfg.effectiveShortcutItems.toMutableList()
+            if (list.any { it.appPackageName == cleanPkg }) {
+                statusMsg = "$label zaten hızlı kısayollarda ekli"
+                return@updateConfig cfg
+            }
+            if (list.size >= 4) {
+                statusMsg = "Kısayol kartında en fazla 4 öğe olabilir. Önce birini kaldırın."
+                return@updateConfig cfg
+            }
+            list.add(DockSlotConfig.forExternalApp(cleanPkg, label))
+            statusMsg = "$label hızlı kısayollara eklendi"
+            cfg.copy(
+                shortcutItems = list,
+                shortcutApps = list.mapNotNull { it.builtInApp }
+            )
+        }
+        statusMsg?.let(::showMessage)
+    }
+
+    fun removeShortcutSlot(slotId: String) {
+        updateConfig { cfg ->
+            val list = cfg.effectiveShortcutItems
+            if (list.size <= 1) {
+                showMessage("Kısayol kartında en az 1 düğme kalmalıdır")
+                cfg
+            } else {
+                val next = list.filterNot { it.id == slotId }
+                cfg.copy(
+                    shortcutItems = next,
+                    shortcutApps = next.mapNotNull { it.builtInApp }
+                )
+            }
+        }
+    }
+
+    fun moveShortcutSlot(slotId: String, direction: Int) {
+        updateConfig { cfg ->
+            val list = cfg.effectiveShortcutItems.toMutableList()
+            val idx = list.indexOfFirst { it.id == slotId }
             val target = idx + direction
             if (idx != -1 && target in list.indices) {
                 val temp = list[idx]
                 list[idx] = list[target]
                 list[target] = temp
             }
-            cfg.copy(shortcutApps = list)
+            cfg.copy(
+                shortcutItems = list,
+                shortcutApps = list.mapNotNull { it.builtInApp }
+            )
         }
+    }
+
+    fun addExternalAppToDock(packageName: String, label: String) {
+        val cleanPkg = packageName.trim()
+        if (cleanPkg.isEmpty()) return
+        var statusMsg: String? = null
+        updateConfig { cfg ->
+            if (cfg.dockItems.any { it.appPackageName == cleanPkg }) {
+                statusMsg = "$label zaten alt çubukta ekli"
+                return@updateConfig cfg
+            }
+            val next = cfg.dockItems + DockSlotConfig.forExternalApp(cleanPkg, label)
+            statusMsg = "$label alt çubuğa eklendi"
+            cfg.copy(
+                dockItems = next,
+                dockApps = next.mapNotNull { it.builtInApp }.ifEmpty { cfg.dockApps }
+            )
+        }
+        statusMsg?.let(::showMessage)
     }
 
     fun toggleDockApp(app: DockAppId) {
@@ -643,6 +718,13 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun onDockSlotClicked(slot: DockSlotConfig) {
+        if (slot.isExternalApp) {
+            val launched = launchAppByPackage(getApplication(), slot.appPackageName)
+            if (!launched) {
+                showMessage("${slot.effectiveLabel} açılamadı")
+            }
+            return
+        }
         val target = slot.effectiveTargetScreen
         val customUrl = slot.webUrl.trim().takeIf {
             target == AppScreen.BROWSER && it.isNotEmpty()

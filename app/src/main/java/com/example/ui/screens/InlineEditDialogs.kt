@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,8 +19,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
@@ -48,6 +52,8 @@ import com.example.model.GaugeStyle
 import com.example.model.LayoutMode
 import com.example.model.SpeedUnit
 import com.example.model.WidgetId
+import com.example.ui.components.DockSlotIconVisual
+import com.example.ui.components.shapeForIconStyle
 import com.example.ui.theme.LocalCockpitTokens
 import com.example.viewmodel.CockpitUiState
 import java.util.Locale
@@ -67,6 +73,7 @@ enum class InlineEditTarget {
 
 private val trEditLocale: Locale = Locale.forLanguageTag("tr-TR")
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InlineEditDialogHost(
     target: InlineEditTarget,
@@ -81,6 +88,9 @@ fun InlineEditDialogHost(
     onDeleteNote: (String) -> Unit,
     onToggleShortcutApp: (DockAppId) -> Unit,
     onMoveShortcutApp: (DockAppId, Int) -> Unit,
+    onAddExternalShortcut: (packageName: String, label: String) -> Unit = { _, _ -> },
+    onRemoveShortcutSlot: (String) -> Unit = {},
+    onMoveShortcutSlot: (String, Int) -> Unit = { _, _ -> },
     onSwapWidget: (WidgetId) -> Unit,
     onRemoveWidget: (WidgetId) -> Unit
 ) {
@@ -360,30 +370,114 @@ fun InlineEditDialogHost(
         }
 
         InlineEditTarget.SHORTCUTS -> {
+            var showShortcutAppPicker by remember { mutableStateOf(false) }
+            val activeShortcuts = cfg.effectiveShortcutItems
+            val addedExternalPackages = remember(activeShortcuts) {
+                activeShortcuts.mapNotNull { it.appPackageName.takeIf(String::isNotBlank) }.toSet()
+            }
+            val activeBuiltIns = remember(activeShortcuts) {
+                activeShortcuts.mapNotNull { it.builtInApp }.toSet()
+            }
             AlertDialog(
                 onDismissRequest = onDismiss,
                 title = { Text("Hızlı Kısayolları Düzenle") },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Kartta görünecek 1–4 kısayolu seçin ve sıralayın.", style = MaterialTheme.typography.bodySmall, color = tokens.muted)
-                        LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
-                            items(DockAppId.entries.filter { it != DockAppId.HOME }) { app ->
-                                val idx = cfg.shortcutApps.indexOf(app)
-                                val included = idx != -1
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Kartta görünecek 1–4 kısayolu seçin. Cihazdaki herhangi bir uygulamayı ekleyebilirsiniz.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.muted
+                        )
+                        Button(
+                            onClick = { showShortcutAppPicker = true },
+                            enabled = activeShortcuts.size < 4,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Filled.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (activeShortcuts.size < 4) "Yüklü Uygulama Ekle (${activeShortcuts.size}/4)"
+                                else "Dolu (4/4) — Önce birini kaldırın"
+                            )
+                        }
+                        LazyColumn(
+                            modifier = Modifier.heightIn(max = 200.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            items(activeShortcuts.size, key = { activeShortcuts[it].id }) { idx ->
+                                val slot = activeShortcuts[idx]
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = tokens.surface.copy(alpha = 0.72f),
+                                    border = BorderStroke(0.75.dp, tokens.muted.copy(alpha = 0.2f)),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(app.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                    if (included) {
-                                        IconButton(onClick = { onMoveShortcutApp(app, -1) }, enabled = idx > 0) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        DockSlotIconVisual(
+                                            slot = slot,
+                                            isSelected = false,
+                                            shape = shapeForIconStyle(cfg.iconShape),
+                                            sizeDp = 30.dp
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = slot.effectiveLabel,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = tokens.onSurface,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IconButton(
+                                            onClick = { onMoveShortcutSlot(slot.id, -1) },
+                                            enabled = idx > 0
+                                        ) {
                                             Icon(Icons.Filled.ArrowUpward, "Yukarı", modifier = Modifier.size(18.dp))
                                         }
-                                        IconButton(onClick = { onMoveShortcutApp(app, 1) }, enabled = idx < cfg.shortcutApps.lastIndex) {
+                                        IconButton(
+                                            onClick = { onMoveShortcutSlot(slot.id, 1) },
+                                            enabled = idx < activeShortcuts.lastIndex
+                                        ) {
                                             Icon(Icons.Filled.ArrowDownward, "Aşağı", modifier = Modifier.size(18.dp))
                                         }
+                                        IconButton(
+                                            onClick = { onRemoveShortcutSlot(slot.id) },
+                                            enabled = activeShortcuts.size > 1
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.Close,
+                                                "Kaldır",
+                                                tint = if (activeShortcuts.size > 1) Color(0xFFEF4444) else tokens.muted.copy(alpha = 0.3f),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
-                                    Switch(checked = included, onCheckedChange = { onToggleShortcutApp(app) })
+                                }
+                            }
+                        }
+                        if (activeShortcuts.size < 4) {
+                            Text("Hazır AKCA Araçları", style = MaterialTheme.typography.labelSmall, color = tokens.primary)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                DockAppId.entries.filter { it != DockAppId.HOME && it !in activeBuiltIns }.forEach { app ->
+                                    Surface(
+                                        onClick = { onToggleShortcutApp(app) },
+                                        shape = RoundedCornerShape(50),
+                                        color = tokens.primary.copy(alpha = 0.14f),
+                                        border = BorderStroke(0.75.dp, tokens.primary.copy(alpha = 0.35f))
+                                    ) {
+                                        Text(
+                                            text = "+ ${app.label}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = tokens.onSurface,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -392,6 +486,18 @@ fun InlineEditDialogHost(
                 },
                 confirmButton = { Button(onClick = onDismiss) { Text("Tamam") } }
             )
+
+            if (showShortcutAppPicker) {
+                InstalledAppPickerDialog(
+                    title = "Hızlı Kısayol Uygulaması Seç",
+                    alreadyAddedPackages = addedExternalPackages,
+                    onDismiss = { showShortcutAppPicker = false },
+                    onSelect = { app ->
+                        onAddExternalShortcut(app.packageName, app.label)
+                        showShortcutAppPicker = false
+                    }
+                )
+            }
         }
 
         InlineEditTarget.COMPASS -> {

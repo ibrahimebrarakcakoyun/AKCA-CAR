@@ -107,6 +107,10 @@ fun CustomizerScreen(
     onRemoveDockSlot: (String) -> Unit,
     onMoveDockSlot: (String, Int) -> Unit,
     onResetDock: () -> Unit,
+    onAddExternalDockApp: (packageName: String, label: String) -> Unit = { _, _ -> },
+    onAddExternalShortcut: (packageName: String, label: String) -> Unit = { _, _ -> },
+    onRemoveShortcutSlot: (String) -> Unit = {},
+    onMoveShortcutSlot: (String, Int) -> Unit = { _, _ -> },
     onRequestGps: () -> Unit,
     onDisableGps: () -> Unit,
     onVolumeSlider: (Float) -> Unit,
@@ -173,7 +177,10 @@ fun CustomizerScreen(
                 onToggleDockApp = onToggleDockApp,
                 onMoveDockApp = onMoveDockApp,
                 onOpenDockCustomizer = { showDockCustomizer = true },
-                onMutate = onMutate
+                onMutate = onMutate,
+                onAddExternalShortcut = onAddExternalShortcut,
+                onRemoveShortcutSlot = onRemoveShortcutSlot,
+                onMoveShortcutSlot = onMoveShortcutSlot
             )
 
             CustomizeTab.SYSTEM -> SystemAndSensorsTab(
@@ -203,7 +210,8 @@ fun CustomizerScreen(
             onSaveSlot = onSaveDockSlot,
             onRemoveSlot = onRemoveDockSlot,
             onMoveSlot = onMoveDockSlot,
-            onResetDock = onResetDock
+            onResetDock = onResetDock,
+            onAddExternalApp = onAddExternalDockApp
         )
     }
 

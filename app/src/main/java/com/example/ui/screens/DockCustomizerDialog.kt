@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
@@ -99,14 +100,21 @@ fun DockCustomizerDialog(
     onSaveSlot: (DockSlotConfig) -> Unit,
     onRemoveSlot: (String) -> Unit,
     onMoveSlot: (String, Int) -> Unit,
-    onResetDock: () -> Unit
+    onResetDock: () -> Unit,
+    onAddExternalApp: (packageName: String, label: String) -> Unit = { pkg, label ->
+        onSaveSlot(DockSlotConfig.forExternalApp(pkg, label))
+    }
 ) {
     val tokens = LocalCockpitTokens.current
     var editingSlot by remember(initialEditSlot) { mutableStateOf(initialEditSlot) }
     var isCreatingNew by remember { mutableStateOf(false) }
+    var showAppPicker by remember { mutableStateOf(false) }
 
     val activeBuiltIns = remember(config.dockItems) {
         config.dockItems.mapNotNull { it.builtInApp }.toSet()
+    }
+    val addedExternalPackages = remember(config.dockItems) {
+        config.dockItems.mapNotNull { it.appPackageName.takeIf(String::isNotBlank) }.toSet()
     }
     val availableBuiltIns = DockAppId.entries.filter { it !in activeBuiltIns }
 
@@ -182,26 +190,38 @@ fun DockCustomizerDialog(
                     }
                 }
 
-                // Add custom shortcut button
-                Button(
-                    onClick = {
-                        isCreatingNew = true
-                        editingSlot = DockSlotConfig(
-                            id = "custom:${System.currentTimeMillis()}",
-                            builtInApp = null,
-                            targetScreen = AppScreen.BROWSER,
-                            customLabel = "",
-                            iconKey = "star",
-                            webUrl = "https://"
-                        )
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("dock_add_custom_shortcut_btn")
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Özel Uygulama / Simge Ekle")
+                // Add installed app / custom shortcut buttons
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { showAppPicker = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dock_add_installed_app_btn")
+                    ) {
+                        Icon(Icons.Filled.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Yüklü Uygulama Ekle")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            isCreatingNew = true
+                            editingSlot = DockSlotConfig(
+                                id = "custom:${System.currentTimeMillis()}",
+                                builtInApp = null,
+                                targetScreen = AppScreen.BROWSER,
+                                customLabel = "",
+                                iconKey = "star",
+                                webUrl = "https://"
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dock_add_custom_shortcut_btn")
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Özel Simge / Web Bağlantısı")
+                    }
                 }
 
                 HorizontalDivider(color = tokens.muted.copy(alpha = 0.2f))
@@ -243,13 +263,13 @@ fun DockCustomizerDialog(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = if (slot.webUrl.isNotBlank()) {
-                                            slot.webUrl.removePrefix("https://").removePrefix("http://")
-                                        } else {
-                                            DockSlotConfig.targetLabel(slot.effectiveTargetScreen)
+                                        text = when {
+                                            slot.isExternalApp -> "Cihaz uygulaması"
+                                            slot.webUrl.isNotBlank() -> slot.webUrl.removePrefix("https://").removePrefix("http://")
+                                            else -> DockSlotConfig.targetLabel(slot.effectiveTargetScreen)
                                         },
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = tokens.muted,
+                                        color = if (slot.isExternalApp) tokens.primary else tokens.muted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -420,9 +440,9 @@ fun DockCustomizerDialog(
                         Text("${config.dockIconSizeDp} dp", style = MaterialTheme.typography.labelMedium, color = tokens.primary)
                     }
                     Slider(
-                        value = config.dockIconSizeDp.toFloat(),
+                        value = config.dockIconSizeDp.toFloat().coerceIn(40f, 68f),
                         onValueChange = { v -> onMutate { it.copy(dockIconSizeDp = v.toInt()) } },
-                        valueRange = 40f..56f
+                        valueRange = 40f..68f
                     )
                 }
             }
@@ -454,6 +474,18 @@ fun DockCustomizerDialog(
             }
         )
     }
+
+    if (showAppPicker) {
+        InstalledAppPickerDialog(
+            title = "Alt Çubuğa Uygulama Ekle",
+            alreadyAddedPackages = addedExternalPackages,
+            onDismiss = { showAppPicker = false },
+            onSelect = { app ->
+                onAddExternalApp(app.packageName, app.label)
+                showAppPicker = false
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -475,6 +507,8 @@ fun DockSlotEditorDialog(
     var customIconUri by remember(initial.id) { mutableStateOf(initial.customIconUri) }
     var targetScreen by remember(initial.id) { mutableStateOf(initial.effectiveTargetScreen) }
     var webUrl by remember(initial.id) { mutableStateOf(initial.webUrl) }
+    var appPackageName by remember(initial.id) { mutableStateOf(initial.appPackageName) }
+    var showBindAppPicker by remember { mutableStateOf(false) }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -492,7 +526,8 @@ fun DockSlotEditorDialog(
         iconKey = iconKey,
         customIconUri = customIconUri,
         targetScreen = targetScreen,
-        webUrl = webUrl
+        webUrl = webUrl,
+        appPackageName = appPackageName
     )
 
     val selectableScreens = listOf(
@@ -572,39 +607,74 @@ fun DockSlotEditorDialog(
                         .testTag("dock_slot_label_input")
                 )
 
-                // Target screen selector (for custom items)
+                // Target app or section selector (for custom items)
                 if (initial.builtInApp == null) {
-                    Text("Dokununca Açılacak Bölüm", style = MaterialTheme.typography.labelLarge, color = tokens.primary)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    Text("Cihazdaki Uygulama", style = MaterialTheme.typography.labelLarge, color = tokens.primary)
+                    OutlinedButton(
+                        onClick = { showBindAppPicker = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dock_slot_bind_app_btn")
                     ) {
-                        selectableScreens.forEach { (screen, title) ->
-                            val active = targetScreen == screen
-                            Surface(
-                                onClick = { targetScreen = screen },
-                                shape = RoundedCornerShape(50),
-                                color = if (active) tokens.primary else tokens.surface
-                            ) {
-                                Text(
-                                    text = title,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (active) MaterialTheme.colorScheme.onPrimary else tokens.onSurface,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                                )
+                        Icon(Icons.Filled.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (appPackageName.isNotBlank()) "Uygulamayı Değiştir" else "Cihazdaki Uygulamayı Seç",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (appPackageName.isNotBlank()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = appPackageName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tokens.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = { appPackageName = "" }) {
+                                Text("Kaldır", style = MaterialTheme.typography.labelSmall, color = Color(0xFFEF4444))
                             }
                         }
-                    }
+                    } else {
+                        Text("Dokununca Açılacak Bölüm", style = MaterialTheme.typography.labelLarge, color = tokens.primary)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            selectableScreens.forEach { (screen, title) ->
+                                val active = targetScreen == screen
+                                Surface(
+                                    onClick = { targetScreen = screen },
+                                    shape = RoundedCornerShape(50),
+                                    color = if (active) tokens.primary else tokens.surface
+                                ) {
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (active) MaterialTheme.colorScheme.onPrimary else tokens.onSurface,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                    )
+                                }
+                            }
+                        }
 
-                    if (targetScreen == AppScreen.BROWSER) {
-                        OutlinedTextField(
-                            value = webUrl,
-                            onValueChange = { if (it.length <= 240) webUrl = it },
-                            label = { Text("Tema İçi Web Adresi (İsteğe bağlı)") },
-                            placeholder = { Text("https://www.google.com") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        if (targetScreen == AppScreen.BROWSER) {
+                            OutlinedTextField(
+                                value = webUrl,
+                                onValueChange = { if (it.length <= 240) webUrl = it },
+                                label = { Text("Tema İçi Web Adresi (İsteğe bağlı)") },
+                                placeholder = { Text("https://www.google.com") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
 
@@ -672,7 +742,7 @@ fun DockSlotEditorDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val cleanUrl = if (targetScreen == AppScreen.BROWSER) {
+                    val cleanUrl = if (appPackageName.isBlank() && targetScreen == AppScreen.BROWSER) {
                         val trimmed = webUrl.trim()
                         if (trimmed == "https://" || trimmed == "http://") "" else trimmed
                     } else ""
@@ -685,7 +755,8 @@ fun DockSlotEditorDialog(
                             iconKey = iconKey,
                             customIconUri = customIconUri,
                             targetScreen = if (initial.builtInApp == null) targetScreen else initial.effectiveTargetScreen,
-                            webUrl = cleanUrl
+                            webUrl = cleanUrl,
+                            appPackageName = if (initial.builtInApp == null) appPackageName else ""
                         )
                     )
                 },
@@ -695,4 +766,17 @@ fun DockSlotEditorDialog(
             }
         }
     )
+
+    if (showBindAppPicker) {
+        InstalledAppPickerDialog(
+            title = "Uygulama Seç",
+            onDismiss = { showBindAppPicker = false },
+            onSelect = { app ->
+                appPackageName = app.packageName
+                label = app.label.take(20)
+                customIconUri = null
+                showBindAppPicker = false
+            }
+        )
+    }
 }

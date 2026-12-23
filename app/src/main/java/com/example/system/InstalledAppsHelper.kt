@@ -11,6 +11,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.Collator
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+private val appIconCache = ConcurrentHashMap<String, ImageBitmap>()
 
 data class InstalledAppInfo(
     val label: String,
@@ -145,4 +148,20 @@ fun launchAppByPackage(context: Context, packageName: String): Boolean {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     } ?: return false
     return runCatching { context.startActivity(intent) }.isSuccess
+}
+
+suspend fun loadAppIconBitmap(context: Context, packageName: String): ImageBitmap? {
+    if (packageName.isBlank()) return null
+    appIconCache[packageName]?.let { return it }
+    return withContext(Dispatchers.IO) {
+        val loaded = runCatching {
+            context.packageManager.getApplicationIcon(packageName)
+                .toBitmap(width = 128, height = 128)
+                .asImageBitmap()
+        }.getOrNull()
+        if (loaded != null) {
+            appIconCache[packageName] = loaded
+        }
+        loaded
+    }
 }

@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -49,6 +50,7 @@ import com.example.model.AppScreen
 import com.example.model.DockPosition
 import com.example.model.DockSlotConfig
 import com.example.model.IconShapeStyle
+import com.example.ui.screens.rememberInstalledAppIcon
 import com.example.ui.theme.LocalCockpitTokens
 import kotlin.math.PI
 import kotlin.math.cos
@@ -253,7 +255,9 @@ fun DockSlotIconVisual(
 ) {
     val tokens = LocalCockpitTokens.current
     val hasCustomImage = !slot.customIconUri.isNullOrBlank()
-    val useBrandLogo = !hasCustomImage && DockIconCatalog.isBrandLogo(slot.iconKey, slot.builtInApp)
+    val isExternal = !hasCustomImage && slot.isExternalApp
+    val useBrandLogo = !hasCustomImage && !isExternal && DockIconCatalog.isBrandLogo(slot.iconKey, slot.builtInApp)
+    val externalIcon = if (isExternal) rememberInstalledAppIcon(slot.appPackageName) else null
     val bg = if (isSelected) tokens.primary else Color.Transparent
     val tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else tokens.onSurface.copy(alpha = 0.85f)
     val innerGlyphSize = (sizeDp.value * 0.52f).coerceIn(20f, 36f).dp
@@ -275,6 +279,33 @@ fun DockSlotIconVisual(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().clip(shape)
                 )
+            }
+        }
+        isExternal -> {
+            if (externalIcon != null) {
+                Image(
+                    bitmap = externalIcon,
+                    contentDescription = slot.effectiveLabel,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(sizeDp)
+                        .clip(shape)
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(sizeDp)
+                        .clip(shape)
+                        .background(tokens.primary.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Apps,
+                        contentDescription = slot.effectiveLabel,
+                        tint = tokens.primary,
+                        modifier = Modifier.size(innerGlyphSize)
+                    )
+                }
             }
         }
         useBrandLogo -> {
@@ -363,4 +394,4 @@ private fun DockAddButton(
 }
 
 private fun isSlotSelected(slot: DockSlotConfig, screen: AppScreen): Boolean =
-    slot.effectiveTargetScreen == screen
+    !slot.isExternalApp && slot.effectiveTargetScreen == screen

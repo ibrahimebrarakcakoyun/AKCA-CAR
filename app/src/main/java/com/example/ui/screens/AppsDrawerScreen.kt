@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,13 +40,17 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -90,7 +96,7 @@ private data class DrawerTile(
     val onClick: () -> Unit
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun AppsDrawerScreen(
     uiState: CockpitUiState,
@@ -98,6 +104,8 @@ fun AppsDrawerScreen(
     onLaunchApp: (DockAppId) -> Unit,
     onOpenThemes: () -> Unit,
     onOpenCustomize: () -> Unit,
+    onAddToDock: (InstalledAppInfo) -> Unit = {},
+    onAddToShortcuts: (InstalledAppInfo) -> Unit = {},
     onNotify: (String) -> Unit = {}
 ) {
     val tokens = LocalCockpitTokens.current
@@ -109,6 +117,7 @@ fun AppsDrawerScreen(
     var refreshKey by remember { mutableIntStateOf(0) }
     var installedApps by remember { mutableStateOf<List<InstalledAppInfo>>(emptyList()) }
     var isLoadingApps by remember { mutableStateOf(true) }
+    var selectedForPin by remember { mutableStateOf<InstalledAppInfo?>(null) }
 
     LaunchedEffect(refreshKey) {
         isLoadingApps = true
@@ -336,7 +345,7 @@ fun AppsDrawerScreen(
             if (showInstalled) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "header_installed") {
                     SectionLabel(
-                        title = "Cihazda Kurulu Uygulamalar",
+                        title = "Cihazda Kurulu (Uzun bas: Alt çubuk / Kısayol)",
                         count = if (isLoadingApps) null else filteredInstalled.size
                     )
                 }
@@ -386,18 +395,24 @@ fun AppsDrawerScreen(
                 } else {
                     items(filteredInstalled, key = { "app_${it.uniqueKey}" }) { app ->
                         Surface(
-                            onClick = {
-                                val ok = launchInstalledApp(context, app)
-                                if (!ok) {
-                                    onNotify("${app.label} açılamadı")
-                                }
-                            },
                             shape = RoundedCornerShape(tokens.cornerRadius),
                             color = tokens.surface.copy(alpha = tokens.cardOpacity),
                             border = BorderStroke(0.8.dp, tokens.muted.copy(alpha = 0.22f)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(108.dp)
+                                .clip(RoundedCornerShape(tokens.cornerRadius))
+                                .combinedClickable(
+                                    onClick = {
+                                        val ok = launchInstalledApp(context, app)
+                                        if (!ok) {
+                                            onNotify("${app.label} açılamadı")
+                                        }
+                                    },
+                                    onLongClick = {
+                                        selectedForPin = app
+                                    }
+                                )
                                 .testTag("installed_app_${app.packageName}")
                         ) {
                             Column(
@@ -445,6 +460,55 @@ fun AppsDrawerScreen(
                 }
             }
         }
+    }
+
+    selectedForPin?.let { app ->
+        AlertDialog(
+            onDismissRequest = { selectedForPin = null },
+            title = { Text(app.label, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Bu uygulamayı nereye eklemek istersiniz?",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.onSurface
+                    )
+                    Button(
+                        onClick = {
+                            onAddToDock(app)
+                            selectedForPin = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Alt Çubuğa (Dock) Ekle")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onAddToShortcuts(app)
+                            selectedForPin = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Hızlı Kısayollara Ekle")
+                    }
+                    TextButton(
+                        onClick = {
+                            val ok = launchInstalledApp(context, app)
+                            if (!ok) onNotify("${app.label} açılamadı")
+                            selectedForPin = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Uygulamayı Aç")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedForPin = null }) {
+                    Text("Kapat")
+                }
+            }
+        )
     }
 }
 

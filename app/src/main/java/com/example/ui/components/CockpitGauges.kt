@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Air
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.EditNote
@@ -79,13 +80,16 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.model.CockpitConfig
 import com.example.model.DockAppId
+import com.example.model.DockSlotConfig
 import com.example.model.GaugeStyle
 import com.example.model.GpsTelemetry
 import com.example.model.SpeedUnit
 import com.example.system.NowPlayingInfo
+import com.example.ui.screens.rememberInstalledAppIcon
 import com.example.ui.theme.LocalCockpitTokens
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusGreen
@@ -991,20 +995,25 @@ fun NotesPreviewWidget(
 
 @Composable
 fun QuickShortcutsWidget(
-    shortcutApps: List<DockAppId>,
-    onLaunchApp: (DockAppId) -> Unit,
+    shortcutItems: List<DockSlotConfig>,
+    onSlotClick: (DockSlotConfig) -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null
 ) {
     val tokens = LocalCockpitTokens.current
-    val items = shortcutApps.ifEmpty {
-        listOf(DockAppId.MAPS, DockAppId.PHONE, DockAppId.MESSAGES, DockAppId.BROWSER)
+    val items = shortcutItems.ifEmpty {
+        listOf(
+            DockSlotConfig.forBuiltIn(DockAppId.MAPS),
+            DockSlotConfig.forBuiltIn(DockAppId.PHONE),
+            DockSlotConfig.forBuiltIn(DockAppId.MESSAGES),
+            DockSlotConfig.forBuiltIn(DockAppId.BROWSER)
+        )
     }
 
     CockpitCard(modifier = modifier.fillMaxWidth(), contentPadding = 14, onLongClick = onLongClick) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isSpacious = maxHeight >= 110.dp && maxWidth >= 280.dp
-            val iconSize = if (isSpacious) 34.dp else 22.dp
+            val iconSize = if (isSpacious) 38.dp else 24.dp
             val labelSize = if (isSpacious) 15.sp else 11.sp
             val headerSize = if (isSpacious) 17.sp else 14.sp
 
@@ -1024,26 +1033,66 @@ fun QuickShortcutsWidget(
                         .weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(if (isSpacious) 10.dp else 8.dp)
                 ) {
-                    items.forEach { app ->
-                        val icon = iconForDockApp(app)
+                    items.forEach { slot ->
+                        val label = slot.effectiveLabel
+                        val hasCustomImage = !slot.customIconUri.isNullOrBlank()
+                        val externalIcon = if (!hasCustomImage && slot.isExternalApp) {
+                            rememberInstalledAppIcon(slot.appPackageName)
+                        } else {
+                            null
+                        }
+                        val fallbackIcon = if (slot.isExternalApp) {
+                            Icons.Filled.Apps
+                        } else {
+                            DockIconCatalog.resolveIcon(slot.iconKey, slot.builtInApp)
+                        }
                         Surface(
-                            onClick = { onLaunchApp(app) },
+                            onClick = { onSlotClick(slot) },
                             shape = RoundedCornerShape((tokens.cornerRadius * 0.65f).coerceAtLeast(10.dp)),
                             color = tokens.primary.copy(alpha = 0.14f),
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .testTag("shortcut_${app.name.lowercase()}")
+                                .testTag("shortcut_${slot.id.lowercase().replace(':', '_')}")
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
                             ) {
-                                Icon(icon, app.label, tint = tokens.primary, modifier = Modifier.size(iconSize))
+                                when {
+                                    hasCustomImage -> {
+                                        AsyncImage(
+                                            model = slot.customIconUri,
+                                            contentDescription = label,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(iconSize)
+                                                .clip(RoundedCornerShape(10.dp))
+                                        )
+                                    }
+                                    slot.isExternalApp && externalIcon != null -> {
+                                        Image(
+                                            bitmap = externalIcon,
+                                            contentDescription = label,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier
+                                                .size(iconSize)
+                                                .clip(RoundedCornerShape(10.dp))
+                                        )
+                                    }
+                                    else -> {
+                                        Icon(
+                                            imageVector = fallbackIcon,
+                                            contentDescription = label,
+                                            tint = tokens.primary,
+                                            modifier = Modifier.size(if (isSpacious) 34.dp else 22.dp)
+                                        )
+                                    }
+                                }
                                 Spacer(modifier = Modifier.height(if (isSpacious) 6.dp else 3.dp))
                                 Text(
-                                    text = app.label,
+                                    text = label,
                                     style = MaterialTheme.typography.labelMedium.copy(fontSize = labelSize),
                                     color = tokens.onSurface,
                                     maxLines = 1,

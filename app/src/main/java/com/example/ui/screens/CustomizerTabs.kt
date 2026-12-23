@@ -11,6 +11,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,10 +26,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
@@ -73,6 +77,8 @@ import com.example.model.DockPosition
 import com.example.model.GaugeStyle
 import com.example.model.IconShapeStyle
 import com.example.model.LayoutMode
+import com.example.ui.components.DockSlotIconVisual
+import com.example.ui.components.shapeForIconStyle
 import com.example.model.SpeedUnit
 import com.example.model.WidgetId
 import com.example.ui.components.CockpitCard
@@ -844,6 +850,7 @@ fun GaugesAndFontTab(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WidgetsAndDockTab(
     uiState: CockpitUiState,
@@ -854,7 +861,10 @@ fun WidgetsAndDockTab(
     onToggleDockApp: (DockAppId) -> Unit,
     onMoveDockApp: (DockAppId, Int) -> Unit,
     onOpenDockCustomizer: () -> Unit,
-    onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit
+    onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit,
+    onAddExternalShortcut: (packageName: String, label: String) -> Unit = { _, _ -> },
+    onRemoveShortcutSlot: (String) -> Unit = {},
+    onMoveShortcutSlot: (String, Int) -> Unit = { _, _ -> }
 ) {
     val cfg = uiState.config
     val tokens = LocalCockpitTokens.current
@@ -895,41 +905,131 @@ fun WidgetsAndDockTab(
         }
     }
 
+    var showShortcutAppPicker by remember { mutableStateOf(false) }
+    val activeShortcuts = cfg.effectiveShortcutItems
+    val addedExternalShortcuts = remember(activeShortcuts) {
+        activeShortcuts.mapNotNull { it.appPackageName.takeIf(String::isNotBlank) }.toSet()
+    }
+    val activeBuiltInShortcuts = remember(activeShortcuts) {
+        activeShortcuts.mapNotNull { it.builtInApp }.toSet()
+    }
+
     CockpitCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionHeader("Hızlı Kısayollar Kartı")
+            SectionHeader("Hızlı Kısayollar Kartı (${activeShortcuts.size}/4)")
             Text(
-                text = "Kısayol widget'ının içinde görünecek tema içi düğmeleri seçin ve sıralayın (1–4 öğe).",
+                text = "Kısayol kartına cihazdaki herhangi bir uygulamayı (Spotify, YouTube, Haritalar...) veya AKCA aracını ekleyin.",
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.muted
             )
-            DockAppId.entries.filter { it != DockAppId.HOME }.forEach { app ->
-                val idx = cfg.shortcutApps.indexOf(app)
-                val included = idx != -1
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+            Button(
+                onClick = { showShortcutAppPicker = true },
+                enabled = activeShortcuts.size < 4,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Filled.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (activeShortcuts.size < 4) "Yüklü Uygulama Ekle"
+                    else "Dolu (4/4) — Önce birini kaldırın"
+                )
+            }
+            activeShortcuts.forEachIndexed { idx, slot ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = tokens.surface.copy(alpha = 0.72f),
+                    border = BorderStroke(0.75.dp, tokens.muted.copy(alpha = 0.18f)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(app.label, style = MaterialTheme.typography.bodyLarge, color = tokens.onSurface, modifier = Modifier.weight(1f))
-                    if (included) {
-                        IconButton(onClick = { onMoveShortcutApp(app, -1) }, enabled = idx > 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        DockSlotIconVisual(
+                            slot = slot,
+                            isSelected = false,
+                            shape = shapeForIconStyle(cfg.iconShape),
+                            sizeDp = 34.dp
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = slot.effectiveLabel,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = tokens.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (slot.isExternalApp) "Cihaz uygulaması" else "Tema içi araç",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (slot.isExternalApp) tokens.primary else tokens.muted
+                            )
+                        }
+                        IconButton(onClick = { onMoveShortcutSlot(slot.id, -1) }, enabled = idx > 0) {
                             Icon(Icons.Filled.ArrowUpward, "Yukarı", tint = if (idx > 0) tokens.primary else tokens.muted.copy(alpha = 0.3f))
                         }
-                        IconButton(onClick = { onMoveShortcutApp(app, 1) }, enabled = idx < cfg.shortcutApps.lastIndex) {
-                            Icon(Icons.Filled.ArrowDownward, "Aşağı", tint = if (idx < cfg.shortcutApps.lastIndex) tokens.primary else tokens.muted.copy(alpha = 0.3f))
+                        IconButton(onClick = { onMoveShortcutSlot(slot.id, 1) }, enabled = idx < activeShortcuts.lastIndex) {
+                            Icon(Icons.Filled.ArrowDownward, "Aşağı", tint = if (idx < activeShortcuts.lastIndex) tokens.primary else tokens.muted.copy(alpha = 0.3f))
+                        }
+                        IconButton(
+                            onClick = { onRemoveShortcutSlot(slot.id) },
+                            enabled = activeShortcuts.size > 1
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                "Kaldır",
+                                tint = if (activeShortcuts.size > 1) Color(0xFFEF4444) else tokens.muted.copy(alpha = 0.3f)
+                            )
                         }
                     }
-                    Switch(checked = included, onCheckedChange = { onToggleShortcutApp(app) })
+                }
+            }
+            if (activeShortcuts.size < 4) {
+                Text("Hazır Tema İçi Araç Ekle", style = MaterialTheme.typography.labelSmall, color = tokens.primary)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DockAppId.entries.filter { it != DockAppId.HOME && it !in activeBuiltInShortcuts }.forEach { app ->
+                        Surface(
+                            onClick = { onToggleShortcutApp(app) },
+                            shape = RoundedCornerShape(50),
+                            color = tokens.primary.copy(alpha = 0.14f),
+                            border = BorderStroke(0.75.dp, tokens.primary.copy(alpha = 0.35f))
+                        ) {
+                            Text(
+                                text = "+ ${app.label}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = tokens.onSurface,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+
+    if (showShortcutAppPicker) {
+        InstalledAppPickerDialog(
+            title = "Hızlı Kısayol Uygulaması Seç",
+            alreadyAddedPackages = addedExternalShortcuts,
+            onDismiss = { showShortcutAppPicker = false },
+            onSelect = { app ->
+                onAddExternalShortcut(app.packageName, app.label)
+                showShortcutAppPicker = false
+            }
+        )
     }
 
     CockpitCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SectionHeader("Alt Çubuk (Dock) Özelleştirme")
             Text(
-                text = "Alt çubuktaki tüm öğeleri (Ana, Stüdyo ve Tümü dahil) sıralayabilir, kaldırabilir, galeriden veya simge listesinden özel uygulama simgesi ekleyebilirsiniz.",
+                text = "Alt çubuğa cihazdaki herhangi bir yüklü uygulamayı (Spotify, YouTube, Haritalar...) ekleyebilir, sıralayabilir, kaldırabilir veya özel simge seçebilirsiniz.",
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.muted
             )

@@ -218,6 +218,10 @@ fun DashboardScreen(
     onDeleteNote: (String) -> Unit,
     onToggleShortcutApp: (DockAppId) -> Unit,
     onMoveShortcutApp: (DockAppId, Int) -> Unit,
+    onAddExternalDockApp: (packageName: String, label: String) -> Unit = { _, _ -> },
+    onAddExternalShortcut: (packageName: String, label: String) -> Unit = { _, _ -> },
+    onRemoveShortcutSlot: (String) -> Unit = {},
+    onMoveShortcutSlot: (String, Int) -> Unit = { _, _ -> },
     onTempChange: (Float, Float) -> Unit,
     onFanChange: (Int) -> Unit,
     onToggleAc: () -> Unit
@@ -303,8 +307,8 @@ fun DashboardScreen(
                         onLongClick = if (isEdit) null else ({ openInline(InlineEditTarget.CLIMATE) })
                     )
                     WidgetId.SHORTCUTS -> QuickShortcutsWidget(
-                        shortcutApps = config.shortcutApps,
-                        onLaunchApp = onDockAppClick,
+                        shortcutItems = config.effectiveShortcutItems,
+                        onSlotClick = onDockSlotClick,
                         modifier = Modifier.fillMaxSize(),
                         onLongClick = if (isEdit) null else ({ openInline(InlineEditTarget.SHORTCUTS) })
                     )
@@ -808,6 +812,9 @@ fun DashboardScreen(
             onDeleteNote = onDeleteNote,
             onToggleShortcutApp = onToggleShortcutApp,
             onMoveShortcutApp = onMoveShortcutApp,
+            onAddExternalShortcut = onAddExternalShortcut,
+            onRemoveShortcutSlot = onRemoveShortcutSlot,
+            onMoveShortcutSlot = onMoveShortcutSlot,
             onSwapWidget = { widget ->
                 inlineEditTarget = null
                 swapTargetWidget = widget
@@ -832,7 +839,8 @@ fun DashboardScreen(
             onSaveSlot = onSaveDockSlot,
             onRemoveSlot = onRemoveDockSlot,
             onMoveSlot = onMoveDockSlot,
-            onResetDock = onResetDock
+            onResetDock = onResetDock,
+            onAddExternalApp = onAddExternalDockApp
         )
     }
 }

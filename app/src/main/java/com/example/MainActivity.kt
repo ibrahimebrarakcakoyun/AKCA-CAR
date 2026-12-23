@@ -251,6 +251,10 @@ private fun AkcaCarRoot(
                         onDeleteNote = viewModel::deleteQuickNote,
                         onToggleShortcutApp = viewModel::toggleShortcutApp,
                         onMoveShortcutApp = viewModel::moveShortcutApp,
+                        onAddExternalDockApp = viewModel::addExternalAppToDock,
+                        onAddExternalShortcut = viewModel::addExternalAppToShortcuts,
+                        onRemoveShortcutSlot = viewModel::removeShortcutSlot,
+                        onMoveShortcutSlot = viewModel::moveShortcutSlot,
                         onTempChange = { left, right ->
                             viewModel.mutateConfig {
                                 it.copy(
@@ -342,6 +346,10 @@ private fun AkcaCarRoot(
                         onRemoveDockSlot = viewModel::removeDockSlot,
                         onMoveDockSlot = viewModel::moveDockSlot,
                         onResetDock = viewModel::resetDockToDefault,
+                        onAddExternalDockApp = viewModel::addExternalAppToDock,
+                        onAddExternalShortcut = viewModel::addExternalAppToShortcuts,
+                        onRemoveShortcutSlot = viewModel::removeShortcutSlot,
+                        onMoveShortcutSlot = viewModel::moveShortcutSlot,
                         onRequestGps = requestGps,
                         onDisableGps = { viewModel.setGpsSpeedEnabled(false) },
                         onVolumeSlider = viewModel::setVolumeFraction,
@@ -365,6 +373,8 @@ private fun AkcaCarRoot(
                         onLaunchApp = viewModel::onDockAppClicked,
                         onOpenThemes = { viewModel.navigateTo(AppScreen.THEMES) },
                         onOpenCustomize = { viewModel.navigateTo(AppScreen.CUSTOMIZE) },
+                        onAddToDock = { app -> viewModel.addExternalAppToDock(app.packageName, app.label) },
+                        onAddToShortcuts = { app -> viewModel.addExternalAppToShortcuts(app.packageName, app.label) },
                         onNotify = viewModel::showMessage
                     )
                 }
