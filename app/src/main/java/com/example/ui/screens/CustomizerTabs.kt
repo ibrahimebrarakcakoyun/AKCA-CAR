@@ -395,6 +395,14 @@ fun AppearanceTab(
     val cfg = uiState.config
     val tokens = LocalCockpitTokens.current
 
+    if (cfg.activePresetId == "digital_cluster") {
+        DigitalClusterCustomizeCard(
+            config = cfg,
+            onAccent = onAccent,
+            onMutate = onMutate
+        )
+    }
+
     CockpitCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SectionHeader("Ana Vurgu Rengi")

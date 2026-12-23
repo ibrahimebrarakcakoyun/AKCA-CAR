@@ -248,7 +248,11 @@ fun DashboardScreen(
                 }
                 onMutate { it.copy(nightDimmer = nextDim) }
             },
-            onResetTrip = onResetTrip
+            onResetTrip = onResetTrip,
+            onAccent = { hex ->
+                onMutate { it.copy(useCustomColors = true, customPrimaryHex = hex) }
+            },
+            onMutate = onMutate
         )
         return
     }

@@ -27,6 +27,13 @@ enum class ScreensaverStyle(val label: String) {
     LOGO_ONLY("Sadece Logo")
 }
 
+enum class ClusterCenterMode(val label: String) {
+    CAR_ROAD("Araç & Yol"),
+    BRAND_LOGO("Araç Logosu"),
+    CUSTOM_LOGO("Özel Logo"),
+    NONE("Sade")
+}
+
 enum class AppScreen {
     DASHBOARD,
     NAV,
@@ -529,7 +536,13 @@ data class CockpitConfig(
     val climateTempLeft: Float = 21.5f,
     val climateTempRight: Float = 22.0f,
     val climateFanLevel: Int = 2,
-    val climateAcOn: Boolean = true
+    val climateAcOn: Boolean = true,
+    val clusterCenterMode: ClusterCenterMode = ClusterCenterMode.CAR_ROAD,
+    val clusterBrandId: String = "akca",
+    val clusterCustomLogoUri: String? = null,
+    val clusterLogoScale: Float = 0.85f,
+    val clusterShowRoad: Boolean = true,
+    val clusterTextHex: Long = 0xFFFFFFFF
 ) {
     val effectiveShortcutItems: List<DockSlotConfig>
         get() = shortcutItems.ifEmpty { shortcutApps.map { DockSlotConfig.forBuiltIn(it) } }
@@ -642,6 +655,12 @@ data class CockpitConfig(
         put("climateTempRight", climateTempRight.toDouble())
         put("climateFanLevel", climateFanLevel)
         put("climateAcOn", climateAcOn)
+        put("clusterCenterMode", clusterCenterMode.name)
+        put("clusterBrandId", clusterBrandId)
+        put("clusterCustomLogoUri", clusterCustomLogoUri ?: "")
+        put("clusterLogoScale", clusterLogoScale.toDouble())
+        put("clusterShowRoad", clusterShowRoad)
+        put("clusterTextHex", clusterTextHex)
     }
 
     companion object {
@@ -773,7 +792,13 @@ data class CockpitConfig(
                 climateTempLeft = json.optDouble("climateTempLeft", base.climateTempLeft.toDouble()).toFloat().coerceIn(16f, 30f),
                 climateTempRight = json.optDouble("climateTempRight", base.climateTempRight.toDouble()).toFloat().coerceIn(16f, 30f),
                 climateFanLevel = json.optInt("climateFanLevel", base.climateFanLevel).coerceIn(0, 5),
-                climateAcOn = json.optBoolean("climateAcOn", base.climateAcOn)
+                climateAcOn = json.optBoolean("climateAcOn", base.climateAcOn),
+                clusterCenterMode = readEnum("clusterCenterMode", ClusterCenterMode.entries.toTypedArray(), base.clusterCenterMode),
+                clusterBrandId = json.optString("clusterBrandId", base.clusterBrandId).ifBlank { "akca" },
+                clusterCustomLogoUri = json.optString("clusterCustomLogoUri", "").ifBlank { null },
+                clusterLogoScale = json.optDouble("clusterLogoScale", base.clusterLogoScale.toDouble()).toFloat().coerceIn(0.45f, 1.25f),
+                clusterShowRoad = json.optBoolean("clusterShowRoad", base.clusterShowRoad),
+                clusterTextHex = json.optLong("clusterTextHex", base.clusterTextHex)
             )
         }
     }
@@ -787,6 +812,7 @@ object PresetShareCodec {
             remove("customWallpaperUri")
             remove("bootSplashCustomImageUri")
             remove("screensaverCustomImageUri")
+            remove("clusterCustomLogoUri")
             remove("gpsSpeedEnabled")
             remove("previewSpeedMode")
             put("shortcutItems", JSONArray(config.shortcutItems.map { it.toJson(includeLocalUri = false) }))
