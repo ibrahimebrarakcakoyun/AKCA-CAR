@@ -637,7 +637,7 @@ fun DashboardScreen(
                         items = config.dockItems,
                         position = effectiveDockPosition,
                         iconShape = config.iconShape,
-                        iconSizeDp = config.dockIconSizeDp,
+                        iconSizeDp = if (resolved == ResolvedLayout.WIDE) maxOf(config.dockIconSizeDp, 56) else config.dockIconSizeDp,
                         showLabels = config.showDockLabels,
                         currentScreen = AppScreen.DASHBOARD,
                         isEditMode = isEdit,
@@ -1042,14 +1042,28 @@ private fun HeroStagePanel(
 
     CockpitCard(
         modifier = modifier.testTag("hero_stage_card"),
-        contentPadding = 20,
+        contentPadding = 22,
         onClick = { if (!gps.isTracking && !isPreview) onRequestGps() },
         onLongClick = onLongClickGreeting
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isTightHeight = maxHeight < 250.dp
-            val clockSize = (if (isTightHeight) 42f else 58f) * tokens.uiScale
-            val speedSize = (if (isTightHeight) 48f else 72f) * tokens.uiScale
+            val isLargeHero = maxWidth >= 380.dp && maxHeight >= 300.dp
+            val clockSize = if (isLargeHero) {
+                (minOf(maxWidth.value * 0.25f, maxHeight.value * 0.28f) * tokens.uiScale).coerceIn(64f, 152f)
+            } else {
+                (if (isTightHeight) 42f else 62f) * tokens.uiScale
+            }
+            val speedSize = if (isLargeHero) {
+                (minOf(maxWidth.value * 0.22f, maxHeight.value * 0.25f) * tokens.uiScale).coerceIn(58f, 136f)
+            } else {
+                (if (isTightHeight) 46f else 72f) * tokens.uiScale
+            }
+            val dateSize = (if (isLargeHero) (clockSize * 0.22f).coerceIn(18f, 28f) else 15f).sp
+            val unitSize = (if (isLargeHero) (speedSize * 0.24f).coerceIn(17f, 28f) else 14f).sp
+            val headerIconDp = if (isLargeHero) 38.dp else 28.dp
+            val headerTextSp = (if (isLargeHero) 18f else 14f).sp
+            val barHeightDp = if (isLargeHero) 9.dp else 5.dp
 
             Column(
                 modifier = Modifier.fillMaxSize(),
@@ -1071,19 +1085,22 @@ private fun HeroStagePanel(
                                 )
                                 .padding(vertical = 4.dp, horizontal = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(if (isLargeHero) 12.dp else 8.dp)
                         ) {
                             Image(
                                 painter = painterResource(R.drawable.ic_akca_icon),
                                 contentDescription = "AKCA CAR",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .size(headerIconDp)
+                                    .clip(RoundedCornerShape(10.dp))
                             )
                             Text(
                                 text = "${config.carModel}  •  ${config.driverName}",
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = headerTextSp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
                                 color = tokens.muted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1097,13 +1114,13 @@ private fun HeroStagePanel(
                         color = when {
                             isPreview -> StatusAmber.copy(alpha = 0.16f)
                             gps.hasFix -> StatusGreen.copy(alpha = 0.16f)
-                            else -> tokens.primary.copy(alpha = 0.10f)
+                            else -> tokens.primary.copy(alpha = 0.12f)
                         }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = if (isLargeHero) 14.dp else 10.dp, vertical = if (isLargeHero) 7.dp else 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
                                 imageVector = if (gps.hasFix) Icons.Filled.GpsFixed else Icons.Filled.GpsOff,
@@ -1113,11 +1130,13 @@ private fun HeroStagePanel(
                                     gps.hasFix -> StatusGreen
                                     else -> tokens.muted
                                 },
-                                modifier = Modifier.size(12.dp)
+                                modifier = Modifier.size(if (isLargeHero) 16.dp else 12.dp)
                             )
                             Text(
                                 text = if (isPreview) "ÖNİZLEME" else gps.statusText,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = if (isLargeHero) 14.sp else 11.sp
+                                ),
                                 color = when {
                                     isPreview -> StatusAmber
                                     gps.hasFix -> StatusGreen
@@ -1129,23 +1148,25 @@ private fun HeroStagePanel(
                 }
 
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (isLargeHero) 6.dp else 2.dp),
+                    horizontalAlignment = if (isLargeHero) Alignment.CenterHorizontally else Alignment.Start,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .combinedClickable(
                             onClick = {},
                             onLongClick = onLongClickClock
                         )
-                        .padding(vertical = 4.dp)
+                        .padding(vertical = if (isLargeHero) 8.dp else 4.dp)
                         .testTag("hero_clock_region")
                 ) {
                     Text(
                         text = timeStr,
                         style = MaterialTheme.typography.displayLarge.copy(
-                            fontSize = clockSize.coerceIn(34f, 72f).sp,
-                            lineHeight = (clockSize * 1.02f).coerceIn(36f, 74f).sp,
-                            letterSpacing = (-2).sp
+                            fontSize = clockSize.sp,
+                            lineHeight = (clockSize * 1.02f).sp,
+                            letterSpacing = (-2).sp,
+                            fontWeight = FontWeight.Bold
                         ),
                         color = tokens.onSurface,
                         maxLines = 1
@@ -1153,7 +1174,10 @@ private fun HeroStagePanel(
                     if (config.heroShowDate) {
                         Text(
                             text = dateStr,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = dateSize,
+                                fontWeight = FontWeight.Medium
+                            ),
                             color = tokens.muted,
                             maxLines = 1
                         )
@@ -1162,7 +1186,7 @@ private fun HeroStagePanel(
 
                 if (config.heroShowSpeedBar) {
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isLargeHero) 12.dp else 8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
@@ -1177,7 +1201,7 @@ private fun HeroStagePanel(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(1.dp)
-                                .background(if (tokens.isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.1f))
+                                .background(if (tokens.isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.12f))
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1186,30 +1210,36 @@ private fun HeroStagePanel(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.Bottom,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(if (isLargeHero) 12.dp else 8.dp)
                             ) {
                                 Text(
                                     text = speedText,
                                     style = MaterialTheme.typography.displayLarge.copy(
-                                        fontSize = speedSize.coerceIn(38f, 84f).sp,
-                                        lineHeight = (speedSize * 1.0f).coerceIn(40f, 84f).sp
+                                        fontSize = speedSize.sp,
+                                        lineHeight = speedSize.sp,
+                                        fontWeight = FontWeight.Bold
                                     ),
                                     color = tokens.primary,
                                     maxLines = 1
                                 )
                                 Text(
                                     text = config.speedUnit.label.uppercase(),
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontSize = unitSize,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
                                     color = tokens.muted,
-                                    modifier = Modifier.padding(bottom = 10.dp)
+                                    modifier = Modifier.padding(bottom = if (isLargeHero) 14.dp else 10.dp)
                                 )
                             }
                             if (!gps.hasFix && !isPreview) {
                                 Text(
                                     text = if (gps.hasPermission) "Sinyal bekleniyor" else "GPS için dokun",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = if (isLargeHero) 16.sp else 12.sp
+                                    ),
                                     color = tokens.muted,
-                                    modifier = Modifier.padding(bottom = 10.dp)
+                                    modifier = Modifier.padding(bottom = if (isLargeHero) 14.dp else 10.dp)
                                 )
                             }
                         }
@@ -1217,14 +1247,14 @@ private fun HeroStagePanel(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(5.dp)
+                                .height(barHeightDp)
                                 .clip(CircleShape)
                                 .background(tokens.muted.copy(alpha = 0.18f))
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(progress.coerceAtLeast(0.02f))
-                                    .height(5.dp)
+                                    .fillMaxWidth(progress.coerceAtLeast(0.03f))
+                                    .height(barHeightDp)
                                     .clip(CircleShape)
                                     .background(
                                         Brush.horizontalGradient(listOf(tokens.primary, tokens.secondary))
@@ -1402,9 +1432,13 @@ private fun MinimalTopBar(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
     ) {
         val showWideLabels = maxWidth >= 560.dp
+        val isCarWide = maxWidth >= 700.dp
+        val pillTextSize = if (isCarWide) 14.sp else 11.sp
+        val pillPadV = if (isCarWide) 9.dp else 7.dp
+        val iconSize = if (isCarWide) 24.dp else 20.dp
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1412,11 +1446,11 @@ private fun MinimalTopBar(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isCarWide) 12.dp else 8.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isCarWide) 10.dp else 8.dp),
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .combinedClickable(
@@ -1425,20 +1459,20 @@ private fun MinimalTopBar(
                         )
                         .padding(vertical = 2.dp, horizontal = 2.dp)
                 ) {
-                Image(
-                    painter = painterResource(R.drawable.ic_akca_icon),
-                    contentDescription = "AKCA CAR Logo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                )
-                Text(
-                    text = "AKCA CAR",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = tokens.onSurface,
-                    fontWeight = FontWeight.Bold
-                )
+                    Image(
+                        painter = painterResource(R.drawable.ic_akca_icon),
+                        contentDescription = "AKCA CAR Logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(if (isCarWide) 42.dp else 32.dp)
+                            .clip(RoundedCornerShape(if (isCarWide) 11.dp else 9.dp))
+                    )
+                    Text(
+                        text = "AKCA CAR",
+                        style = if (isCarWide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                        color = tokens.onSurface,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
                 Surface(
                     onClick = onCycleTheme,
@@ -1448,19 +1482,19 @@ private fun MinimalTopBar(
                     modifier = Modifier.testTag("quick_cycle_theme_button")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = if (isCarWide) 14.dp else 10.dp, vertical = if (isCarWide) 8.dp else 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(9.dp)
+                                .size(if (isCarWide) 11.dp else 9.dp)
                                 .clip(CircleShape)
                                 .background(tokens.primary)
                         )
                         Text(
                             text = activePresetName,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = pillTextSize),
                             color = tokens.muted,
                             maxLines = 1
                         )
@@ -1470,17 +1504,16 @@ private fun MinimalTopBar(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isCarWide) 8.dp else 6.dp)
             ) {
                 if (isEditMode) {
                     IconButton(
                         onClick = onAddWidgetClick,
                         modifier = Modifier.testTag("top_add_widget_button")
                     ) {
-                        Icon(Icons.Filled.Add, contentDescription = "Widget Ekle", tint = tokens.primary, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Filled.Add, contentDescription = "Widget Ekle", tint = tokens.primary, modifier = Modifier.size(iconSize + 2.dp))
                     }
                 }
-                // Prominent yet calm Theme Settings pill (adapts to compact screens)
                 Surface(
                     onClick = onOpenCustomize,
                     shape = RoundedCornerShape(50),
@@ -1489,19 +1522,19 @@ private fun MinimalTopBar(
                     modifier = Modifier.testTag("top_customize_button")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = if (showWideLabels) 13.dp else 10.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = if (isCarWide) 16.dp else if (showWideLabels) 13.dp else 10.dp, vertical = pillPadV),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Tune,
                             contentDescription = "Tema Ayarları",
                             tint = tokens.primary,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(if (isCarWide) 19.dp else 16.dp)
                         )
                         Text(
                             text = if (showWideLabels) "Tema Ayarları" else "Ayarlar",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = pillTextSize),
                             color = tokens.primary,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1
@@ -1516,19 +1549,19 @@ private fun MinimalTopBar(
                     modifier = Modifier.testTag("top_edit_mode_button")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = if (isCarWide) 15.dp else 11.dp, vertical = pillPadV),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(
                             imageVector = if (isEditMode) Icons.Filled.Check else Icons.Filled.Edit,
                             contentDescription = if (isEditMode) "Bitti" else "Düzenle",
                             tint = if (isEditMode) MaterialTheme.colorScheme.onPrimary else tokens.onSurface,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(if (isCarWide) 18.dp else 14.dp)
                         )
                         Text(
                             text = if (isEditMode) "Bitti" else "Düzenle",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = pillTextSize),
                             color = if (isEditMode) MaterialTheme.colorScheme.onPrimary else tokens.onSurface,
                             maxLines = 1
                         )
@@ -1542,11 +1575,11 @@ private fun MinimalTopBar(
                         imageVector = Icons.Filled.CenterFocusStrong,
                         contentDescription = "Sürüş Odak Modu",
                         tint = if (isFocusMode) tokens.primary else tokens.muted,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(iconSize)
                     )
                 }
                 IconButton(onClick = onOpenThemes, modifier = Modifier.testTag("top_themes_button")) {
-                    Icon(Icons.Filled.Palette, "Tema Galerisi", tint = tokens.onSurface, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Filled.Palette, "Tema Galerisi", tint = tokens.onSurface, modifier = Modifier.size(iconSize))
                 }
             }
         }

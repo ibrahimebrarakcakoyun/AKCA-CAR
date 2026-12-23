@@ -164,7 +164,7 @@ fun CockpitDock(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = if (showLabels) 6.dp else 5.dp),
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -210,7 +210,7 @@ private fun DockSlotTile(
 ) {
     val tokens = LocalCockpitTokens.current
     val shape = shapeForIconStyle(shapeStyle)
-    val clampedVisual = iconSizeDp.coerceIn(40, 56).dp
+    val clampedVisual = iconSizeDp.coerceIn(40, 68).dp
     val label = slot.effectiveLabel
 
     Column(
@@ -256,7 +256,7 @@ fun DockSlotIconVisual(
     val useBrandLogo = !hasCustomImage && DockIconCatalog.isBrandLogo(slot.iconKey, slot.builtInApp)
     val bg = if (isSelected) tokens.primary else Color.Transparent
     val tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else tokens.onSurface.copy(alpha = 0.85f)
-    val innerGlyphSize = (sizeDp.value * 0.48f).coerceIn(18f, 28f).dp
+    val innerGlyphSize = (sizeDp.value * 0.52f).coerceIn(20f, 36f).dp
 
     when {
         hasCustomImage -> {
@@ -324,7 +324,7 @@ private fun DockAddButton(
 ) {
     val tokens = LocalCockpitTokens.current
     val shape = shapeForIconStyle(shapeStyle)
-    val visualSize = iconSizeDp.coerceIn(40, 56).dp
+    val visualSize = iconSizeDp.coerceIn(40, 68).dp
 
     Column(
         modifier = Modifier

@@ -552,119 +552,134 @@ fun MediaControlWidget(
 
     CockpitCard(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = 12,
+        contentPadding = 14,
         onClick = onOpenFullPlayer,
         onLongClick = onLongClick
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isSpacious = maxHeight >= 115.dp && maxWidth >= 280.dp
+            val artSize = if (isSpacious) 58.dp else 40.dp
+            val playSize = if (isSpacious) 58.dp else 48.dp
+            val playIconSize = if (isSpacious) 32.dp else 26.dp
+            val skipIconSize = if (isSpacious) 30.dp else 24.dp
+            val volIconSize = if (isSpacious) 24.dp else 20.dp
+            val eqHeight = if (isSpacious) 28.dp else 18.dp
+            val titleSize = if (isSpacious) 18.sp else 14.sp
+            val subSize = if (isSpacious) 14.sp else 11.sp
+
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (artBitmap != null) {
-                        Image(
-                            bitmap = artBitmap,
-                            contentDescription = "Albüm Kapağı",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                        )
-                    } else {
-                        Image(
-                            painter = painterResource(R.drawable.ic_akca_icon),
-                            contentDescription = "AKCA CAR Medya",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = displayTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = tokens.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = displaySubtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = tokens.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.Bottom,
-                    modifier = Modifier.height(18.dp)
-                ) {
-                    repeat(5) { idx ->
-                        val h = if (isPlaying) (0.3f + 0.7f * ((sin(phase + idx * 1.1f) + 1f) / 2f)) else 0.25f
-                        Box(
-                            modifier = Modifier
-                                .width(3.dp)
-                                .height((18f * h).dp)
-                                .clip(CircleShape)
-                                .background(tokens.primary)
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onPrev, modifier = Modifier.testTag("media_prev_button")) {
-                        Icon(Icons.Filled.SkipPrevious, "Önceki Parça", tint = tokens.onSurface, modifier = Modifier.size(24.dp))
-                    }
-                    Surface(
-                        onClick = onPlayPause,
-                        shape = CircleShape,
-                        color = tokens.primary,
-                        modifier = Modifier.testTag("media_play_button")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(if (isSpacious) 12.dp else 8.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = "Oynat veya Duraklat",
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(26.dp)
+                        if (artBitmap != null) {
+                            Image(
+                                bitmap = artBitmap,
+                                contentDescription = "Albüm Kapağı",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(artSize)
+                                    .clip(RoundedCornerShape(12.dp))
+                            )
+                        } else {
+                            Image(
+                                painter = painterResource(R.drawable.ic_akca_icon),
+                                contentDescription = "AKCA CAR Medya",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(artSize)
+                                    .clip(RoundedCornerShape(12.dp))
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = displayTitle,
+                                style = MaterialTheme.typography.titleMedium.copy(fontSize = titleSize),
+                                color = tokens.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = displaySubtitle,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = subSize),
+                                color = tokens.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                    IconButton(onClick = onNext, modifier = Modifier.testTag("media_next_button")) {
-                        Icon(Icons.Filled.SkipNext, "Sonraki Parça", tint = tokens.onSurface, modifier = Modifier.size(24.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.Bottom,
+                        modifier = Modifier.height(eqHeight)
+                    ) {
+                        repeat(5) { idx ->
+                            val h = if (isPlaying) (0.3f + 0.7f * ((sin(phase + idx * 1.1f) + 1f) / 2f)) else 0.25f
+                            Box(
+                                modifier = Modifier
+                                    .width(if (isSpacious) 4.dp else 3.dp)
+                                    .height((eqHeight.value * h).dp)
+                                    .clip(CircleShape)
+                                    .background(tokens.primary)
+                            )
+                        }
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onVolumeDown, modifier = Modifier.testTag("volume_down_button")) {
-                        Icon(Icons.AutoMirrored.Filled.VolumeDown, "Sesi Azalt", tint = tokens.muted, modifier = Modifier.size(20.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(if (isSpacious) 4.dp else 0.dp)
+                    ) {
+                        IconButton(onClick = onPrev, modifier = Modifier.testTag("media_prev_button")) {
+                            Icon(Icons.Filled.SkipPrevious, "Önceki Parça", tint = tokens.onSurface, modifier = Modifier.size(skipIconSize))
+                        }
+                        Surface(
+                            onClick = onPlayPause,
+                            shape = CircleShape,
+                            color = tokens.primary,
+                            modifier = Modifier.testTag("media_play_button")
+                        ) {
+                            Box(modifier = Modifier.size(playSize), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    contentDescription = "Oynat veya Duraklat",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(playIconSize)
+                                )
+                            }
+                        }
+                        IconButton(onClick = onNext, modifier = Modifier.testTag("media_next_button")) {
+                            Icon(Icons.Filled.SkipNext, "Sonraki Parça", tint = tokens.onSurface, modifier = Modifier.size(skipIconSize))
+                        }
                     }
-                    Text(
-                        text = "${(volumeFraction * 100).roundToInt()}%",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = tokens.onSurface
-                    )
-                    IconButton(onClick = onVolumeUp, modifier = Modifier.testTag("volume_up_button")) {
-                        Icon(Icons.AutoMirrored.Filled.VolumeUp, "Sesi Artır", tint = tokens.primary, modifier = Modifier.size(20.dp))
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onVolumeDown, modifier = Modifier.testTag("volume_down_button")) {
+                            Icon(Icons.AutoMirrored.Filled.VolumeDown, "Sesi Azalt", tint = tokens.muted, modifier = Modifier.size(volIconSize))
+                        }
+                        Text(
+                            text = "${(volumeFraction * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.titleSmall.copy(fontSize = if (isSpacious) 16.sp else 12.sp),
+                            color = tokens.onSurface
+                        )
+                        IconButton(onClick = onVolumeUp, modifier = Modifier.testTag("volume_up_button")) {
+                            Icon(Icons.AutoMirrored.Filled.VolumeUp, "Sesi Artır", tint = tokens.primary, modifier = Modifier.size(volIconSize))
+                        }
                     }
                 }
             }
@@ -801,48 +816,63 @@ fun CompassAltitudeWidget(
         else -> "KB"
     }
 
-    CockpitCard(modifier = modifier.fillMaxWidth(), onLongClick = onLongClick) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+    CockpitCard(modifier = modifier.fillMaxWidth(), contentPadding = 16, onLongClick = onLongClick) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isSpacious = maxHeight >= 100.dp && maxWidth >= 280.dp
+            val circleSize = if (isSpacious) 60.dp else 44.dp
+            val iconSize = if (isSpacious) 32.dp else 24.dp
+            val titleSize = if (isSpacious) 19.sp else 14.sp
+            val subSize = if (isSpacious) 14.sp else 11.sp
+            val statLabelSize = if (isSpacious) 13.sp else 11.sp
+            val statValSize = if (isSpacious) 30.sp else 22.sp
+
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(tokens.primary.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (isSpacious) 14.dp else 10.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Filled.Explore, "Pusula", tint = tokens.primary, modifier = Modifier.size(24.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(circleSize)
+                            .clip(CircleShape)
+                            .background(tokens.primary.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.Explore, "Pusula", tint = tokens.primary, modifier = Modifier.size(iconSize))
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "Pusula & Rakım",
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = titleSize),
+                            color = tokens.onSurface,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = if (gps.hasFix) "$heading° • ±${gps.accuracyMeters.roundToInt()} m" else "GPS verisi bekleniyor",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = subSize),
+                            color = tokens.muted,
+                            maxLines = 1
+                        )
+                    }
                 }
-                Column {
-                    Text("Pusula & Rakım", style = MaterialTheme.typography.titleSmall, color = tokens.onSurface, maxLines = 1)
-                    Text(
-                        text = if (gps.hasFix) "$heading° • ±${gps.accuracyMeters.roundToInt()} m" else "GPS verisi bekleniyor",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = tokens.muted,
-                        maxLines = 1
-                    )
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("YÖN", style = MaterialTheme.typography.labelSmall, color = tokens.muted)
-                    Text(cardinal, style = MaterialTheme.typography.titleLarge, color = tokens.primary)
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("RAKIM", style = MaterialTheme.typography.labelSmall, color = tokens.muted)
-                    Text(
-                        text = if (gps.hasFix) "${gps.altitudeMeters.roundToInt()}m" else "--",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = tokens.onSurface
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(if (isSpacious) 22.dp else 14.dp)) {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("YÖN", style = MaterialTheme.typography.labelSmall.copy(fontSize = statLabelSize), color = tokens.muted)
+                        Text(cardinal, style = MaterialTheme.typography.headlineSmall.copy(fontSize = statValSize), color = tokens.primary)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("RAKIM", style = MaterialTheme.typography.labelSmall.copy(fontSize = statLabelSize), color = tokens.muted)
+                        Text(
+                            text = if (gps.hasFix) "${gps.altitudeMeters.roundToInt()}m" else "--",
+                            style = MaterialTheme.typography.headlineSmall.copy(fontSize = statValSize),
+                            color = tokens.onSurface
+                        )
+                    }
                 }
             }
         }
@@ -971,50 +1001,55 @@ fun QuickShortcutsWidget(
         listOf(DockAppId.MAPS, DockAppId.PHONE, DockAppId.MESSAGES, DockAppId.BROWSER)
     }
 
-    CockpitCard(modifier = modifier.fillMaxWidth(), contentPadding = 12, onLongClick = onLongClick) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "Hızlı Kısayollar",
-                style = MaterialTheme.typography.titleSmall,
-                color = tokens.onSurface,
-                maxLines = 1
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+    CockpitCard(modifier = modifier.fillMaxWidth(), contentPadding = 14, onLongClick = onLongClick) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isSpacious = maxHeight >= 110.dp && maxWidth >= 280.dp
+            val iconSize = if (isSpacious) 34.dp else 22.dp
+            val labelSize = if (isSpacious) 15.sp else 11.sp
+            val headerSize = if (isSpacious) 17.sp else 14.sp
+
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(if (isSpacious) 10.dp else 6.dp)
             ) {
-                items.forEach { app ->
-                    val icon = iconForDockApp(app)
-                    Surface(
-                        onClick = { onLaunchApp(app) },
-                        shape = RoundedCornerShape((tokens.cornerRadius * 0.65f).coerceAtLeast(8.dp)),
-                        color = tokens.primary.copy(alpha = 0.12f),
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .height(54.dp)
-                            .testTag("shortcut_${app.name.lowercase()}")
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(horizontal = 2.dp)
+                Text(
+                    text = "Hızlı Kısayollar",
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = headerSize),
+                    color = tokens.onSurface,
+                    maxLines = 1
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(if (isSpacious) 10.dp else 8.dp)
+                ) {
+                    items.forEach { app ->
+                        val icon = iconForDockApp(app)
+                        Surface(
+                            onClick = { onLaunchApp(app) },
+                            shape = RoundedCornerShape((tokens.cornerRadius * 0.65f).coerceAtLeast(10.dp)),
+                            color = tokens.primary.copy(alpha = 0.14f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .testTag("shortcut_${app.name.lowercase()}")
                         ) {
-                            Icon(icon, app.label, tint = tokens.primary, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = app.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = tokens.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                            ) {
+                                Icon(icon, app.label, tint = tokens.primary, modifier = Modifier.size(iconSize))
+                                Spacer(modifier = Modifier.height(if (isSpacious) 6.dp else 3.dp))
+                                Text(
+                                    text = app.label,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = labelSize),
+                                    color = tokens.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }

@@ -1,6 +1,7 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -97,6 +98,12 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     private val localPlayer = LocalAudioPlayer(application)
     private var localNowPlaying: NowPlayingInfo? = null
     private var externalNowPlaying: NowPlayingInfo = NowPlayingInfo()
+    private var lastAppUpdateCheckElapsedMs: Long = 0L
+
+    private companion object {
+        const val UPDATE_CHECK_RESUME_INTERVAL_MS = 10L * 60L * 1000L
+        const val UPDATE_CHECK_PERIODIC_INTERVAL_MS = 20L * 60L * 1000L
+    }
 
     private val _uiState = MutableStateFlow(
         CockpitUiState(
@@ -222,6 +229,16 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                 delay(1000L)
             }
         }
+
+        // Automatic periodic update scan during normal use
+        viewModelScope.launch {
+            while (true) {
+                delay(UPDATE_CHECK_PERIODIC_INTERVAL_MS)
+                if (_uiState.value.availableAppUpdate == null) {
+                    checkAppUpdate(silent = true)
+                }
+            }
+        }
     }
 
     override fun onCleared() {
@@ -274,6 +291,14 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
 
     fun onAppResumed() {
         refreshMediaAccessAndSession()
+        val now = SystemClock.elapsedRealtime()
+        if (
+            _uiState.value.isConfigLoaded &&
+            _uiState.value.availableAppUpdate == null &&
+            now - lastAppUpdateCheckElapsedMs >= UPDATE_CHECK_RESUME_INTERVAL_MS
+        ) {
+            checkAppUpdate(silent = true)
+        }
     }
 
     private fun refreshMediaAccessAndSession() {
@@ -1020,6 +1045,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
 
     fun checkAppUpdate(silent: Boolean = false) {
         if (_uiState.value.isCheckingAppUpdate || _uiState.value.isDownloadingAppUpdate || _uiState.value.isInstallingAppUpdate) return
+        lastAppUpdateCheckElapsedMs = SystemClock.elapsedRealtime()
         viewModelScope.launch {
             _uiState.update {
                 it.copy(

@@ -167,6 +167,20 @@ private fun AkcaCarRoot(
         viewModel.navigateBack()
     }
 
+    val view = androidx.compose.ui.platform.LocalView.current
+    val useDarkSystemBars = uiState.isConfigLoaded &&
+        !uiState.showBootSplash &&
+        !uiState.showScreensaver &&
+        uiState.config.isLightTheme
+    if (!view.isInEditMode) {
+        androidx.compose.runtime.SideEffect {
+            val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+            val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = useDarkSystemBars
+            controller.isAppearanceLightNavigationBars = useDarkSystemBars
+        }
+    }
+
     AkcaCarTheme(config = uiState.config) {
         val bootStage = when {
             !uiState.isConfigLoaded -> 0
