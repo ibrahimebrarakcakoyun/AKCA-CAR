@@ -92,6 +92,7 @@ jobs:
             echo "Using existing debug.keystore"
           else
             echo "::error::Sabit debug.keystore bulunamadi! Rastgele imza uretimi iptal edildi (surum/imza cakismasini onlemek icin debug.keystore.base64 dosyasini repoya ekleyin veya DEBUG_KEYSTORE_BASE64 secret tanimlayin)."
+            ls -la
             exit 1
           fi
           ACTUAL_SHA256=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | awk -F'SHA256: ' '/SHA256:/{print $2; exit}' | tr -d '[:space:]')
