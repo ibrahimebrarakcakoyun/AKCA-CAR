@@ -1049,35 +1049,36 @@ fun WidgetsAndDockTab(
 }
 
 @Composable
-fun SystemAndSensorsTab(
+fun ScreensTab(
     uiState: CockpitUiState,
-    onRequestGps: () -> Unit,
-    onDisableGps: () -> Unit,
-    onVolumeSlider: (Float) -> Unit,
     onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit,
-    onCheckUpdates: () -> Unit,
-    onCheckAppUpdate: () -> Unit,
-    onInstallAppUpdate: () -> Unit,
-    onRequestDefaultLauncher: () -> Unit,
     onPreviewBootSplash: () -> Unit,
-    onPreviewScreensaver: () -> Unit,
-    onNotify: (String) -> Unit,
-    onResetAll: () -> Unit
+    onPreviewScreensaver: () -> Unit
 ) {
     val cfg = uiState.config
-    val tokens = LocalCockpitTokens.current
-
     BootSplashSettingsCard(
         config = cfg,
         onMutate = onMutate,
         onPreviewBootSplash = onPreviewBootSplash
     )
-
     ScreensaverSettingsCard(
         config = cfg,
         onMutate = onMutate,
         onPreviewScreensaver = onPreviewScreensaver
     )
+}
+
+@Composable
+fun MediaAndGpsTab(
+    uiState: CockpitUiState,
+    onRequestGps: () -> Unit,
+    onDisableGps: () -> Unit,
+    onVolumeSlider: (Float) -> Unit,
+    onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit,
+    onNotify: (String) -> Unit
+) {
+    val cfg = uiState.config
+    val tokens = LocalCockpitTokens.current
 
     DefaultMusicAppCard(
         config = cfg,
@@ -1087,11 +1088,24 @@ fun SystemAndSensorsTab(
     )
 
     CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader("Sistem Medya Sesi")
+            LabeledSlider(
+                label = "Ses Seviyesi",
+                valueText = "${(uiState.volumeFraction * 100).roundToInt()}%",
+                value = uiState.volumeFraction,
+                range = 0f..1f,
+                onValueChange = onVolumeSlider
+            )
+        }
+    }
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SectionHeader("Canlı GPS Hız Ölçer")
             SwitchRow(
                 label = uiState.gpsTelemetry.statusText,
-                subtitle = "Gerçek cihaz konum verisini kullanır",
+                subtitle = "Hız, rakım, yön ve yolculuk verisi için cihaz GPS'ini kullanır",
                 checked = cfg.gpsSpeedEnabled,
                 onCheckedChange = { enabled -> if (enabled) onRequestGps() else onDisableGps() }
             )
@@ -1136,26 +1150,21 @@ fun SystemAndSensorsTab(
             }
         }
     }
+}
 
-    CockpitCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionHeader("Ekran Karartıcı & Ses")
-            LabeledSlider(
-                label = "Gece Ekran Karartıcı (Uygulama İçi)",
-                valueText = "${(cfg.nightDimmer * 100).roundToInt()}%",
-                value = cfg.nightDimmer,
-                range = 0f..0.7f
-            ) { v -> onMutate { it.copy(nightDimmer = v) } }
-
-            LabeledSlider(
-                label = "Sistem Medya Sesi",
-                valueText = "${(uiState.volumeFraction * 100).roundToInt()}%",
-                value = uiState.volumeFraction,
-                range = 0f..1f,
-                onValueChange = onVolumeSlider
-            )
-        }
-    }
+@Composable
+fun SystemAndSensorsTab(
+    uiState: CockpitUiState,
+    onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit,
+    onCheckUpdates: () -> Unit,
+    onCheckAppUpdate: () -> Unit,
+    onInstallAppUpdate: () -> Unit,
+    onRequestDefaultLauncher: () -> Unit,
+    onResetAll: () -> Unit
+) {
+    val cfg = uiState.config
+    val tokens = LocalCockpitTokens.current
+    var showResetConfirm by remember { mutableStateOf(false) }
 
     CockpitCard(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -1163,31 +1172,48 @@ fun SystemAndSensorsTab(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                if (uiState.isCheckingUpdates) {
-                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = tokens.primary)
-                } else {
-                    Icon(Icons.Filled.CloudSync, null, tint = tokens.primary)
-                }
-                Column {
-                    Text("Tema Kataloğu Sürümü", style = MaterialTheme.typography.titleMedium, color = tokens.onSurface)
-                    Text(uiState.updateStatusMessage, style = MaterialTheme.typography.bodySmall, color = tokens.muted)
-                }
+            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                Text("Varsayılan Ana Ekran", style = MaterialTheme.typography.titleMedium, color = tokens.onSurface)
+                Text(
+                    text = if (uiState.isDefaultLauncher) "AKCA CAR şu an varsayılan başlatıcı" else "Ana Ekran tuşunda otomatik açılması için seçin",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (uiState.isDefaultLauncher) StatusGreen else tokens.muted
+                )
             }
-            OutlinedButton(onClick = onCheckUpdates, enabled = !uiState.isCheckingUpdates) {
-                Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Yenile")
+            if (!uiState.isDefaultLauncher) {
+                Button(
+                    onClick = onRequestDefaultLauncher,
+                    modifier = Modifier.testTag("set_default_launcher_button")
+                ) {
+                    Text("Varsayılan Yap")
+                }
+            } else {
+                OutlinedButton(
+                    onClick = onRequestDefaultLauncher,
+                    modifier = Modifier.testTag("change_default_launcher_button")
+                ) {
+                    Text("Değiştir")
+                }
             }
         }
     }
 
     CockpitCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader("Gece Ekran Karartıcı")
+            LabeledSlider(
+                label = "Uygulama İçi Karartma",
+                valueText = "${(cfg.nightDimmer * 100).roundToInt()}%",
+                value = cfg.nightDimmer,
+                range = 0f..0.7f
+            ) { v -> onMutate { it.copy(nightDimmer = v) } }
+        }
+    }
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SectionHeader("Güncellemeler")
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1229,6 +1255,7 @@ fun SystemAndSensorsTab(
                     }
                 }
             }
+
             if (uiState.isDownloadingAppUpdate) {
                 androidx.compose.material3.LinearProgressIndicator(
                     progress = { (uiState.appUpdateProgress / 100f).coerceIn(0f, 1f) },
@@ -1241,48 +1268,67 @@ fun SystemAndSensorsTab(
                     color = tokens.primary
                 )
             }
-        }
-    }
 
-    CockpitCard(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                Text("Varsayılan Ana Ekran", style = MaterialTheme.typography.titleMedium, color = tokens.onSurface)
-                Text(
-                    text = if (uiState.isDefaultLauncher) "AKCA CAR şu an varsayılan başlatıcı" else "Ana Ekran tuşunda otomatik açılması için seçin",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (uiState.isDefaultLauncher) StatusGreen else tokens.muted
-                )
-            }
-            if (!uiState.isDefaultLauncher) {
-                Button(
-                    onClick = onRequestDefaultLauncher,
-                    modifier = Modifier.testTag("set_default_launcher_button")
+            androidx.compose.material3.HorizontalDivider(color = tokens.muted.copy(alpha = 0.2f))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text("Varsayılan Yap")
+                    if (uiState.isCheckingUpdates) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = tokens.primary)
+                    } else {
+                        Icon(Icons.Filled.CloudSync, null, tint = tokens.muted)
+                    }
+                    Column {
+                        Text("Tema Kataloğu Sürümü", style = MaterialTheme.typography.titleMedium, color = tokens.onSurface)
+                        Text(uiState.updateStatusMessage, style = MaterialTheme.typography.bodySmall, color = tokens.muted)
+                    }
                 }
-            } else {
-                OutlinedButton(
-                    onClick = onRequestDefaultLauncher,
-                    modifier = Modifier.testTag("change_default_launcher_button")
-                ) {
-                    Text("Değiştir")
+                OutlinedButton(onClick = onCheckUpdates, enabled = !uiState.isCheckingUpdates) {
+                    Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Yenile")
                 }
             }
         }
     }
 
-    Button(
-        onClick = onResetAll,
+    OutlinedButton(
+        onClick = { showResetConfirm = true },
+        border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.6f)),
         modifier = Modifier
             .fillMaxWidth()
             .height(50.dp)
             .testTag("reset_all_config_button")
     ) {
-        Text("Tüm Ayarları Varsayılana Sıfırla")
+        Text("Tüm Ayarları Varsayılana Sıfırla", color = Color(0xFFEF4444))
+    }
+
+    if (showResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirm = false },
+            title = { Text("Ayarları Sıfırla") },
+            text = { Text("Tüm tema, renk, kısayol ve dock düzenlemeleriniz varsayılana dönecek. Emin misiniz?") },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirm = false }) { Text("İptal") }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResetConfirm = false
+                        onResetAll()
+                    }
+                ) {
+                    Text("Evet, Sıfırla")
+                }
+            }
+        )
     }
 }

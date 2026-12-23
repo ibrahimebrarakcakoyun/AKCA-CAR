@@ -268,7 +268,8 @@ private fun AkcaCarRoot(
                         },
                         onToggleAc = {
                             viewModel.mutateConfig { it.copy(climateAcOn = !it.climateAcOn) }
-                        }
+                        },
+                        onResetTrip = viewModel::resetTripStats
                     )
 
                     AppScreen.NAV -> NavCompassScreen(

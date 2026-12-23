@@ -224,10 +224,34 @@ fun DashboardScreen(
     onMoveShortcutSlot: (String, Int) -> Unit = { _, _ -> },
     onTempChange: (Float, Float) -> Unit,
     onFanChange: (Int) -> Unit,
-    onToggleAc: () -> Unit
+    onToggleAc: () -> Unit,
+    onResetTrip: () -> Unit = {}
 ) {
     val config = uiState.config
     val tokens = LocalCockpitTokens.current
+    if (config.activePresetId == "digital_cluster" && !uiState.isEditMode) {
+        DigitalClusterDashboard(
+            uiState = uiState,
+            onRequestGps = onRequestGps,
+            onOpenApps = onOpenApps,
+            onOpenSettings = onOpenCustomize,
+            onOpenThemes = onOpenThemes,
+            onOpenMedia = onOpenMedia,
+            onPlayPause = onPlayPause,
+            onPrevTrack = onPrevTrack,
+            onNextTrack = onNextTrack,
+            onCycleDimmer = {
+                val nextDim = when {
+                    config.nightDimmer < 0.1f -> 0.28f
+                    config.nightDimmer < 0.4f -> 0.55f
+                    else -> 0f
+                }
+                onMutate { it.copy(nightDimmer = nextDim) }
+            },
+            onResetTrip = onResetTrip
+        )
+        return
+    }
     val haptics = LocalHapticFeedback.current
     val activePresetName = uiState.allPresets.firstOrNull { it.id == config.activePresetId }?.name
         ?: "Özel Tema"

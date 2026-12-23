@@ -41,11 +41,13 @@ enum class AppScreen {
 
 enum class CustomizeTab(val label: String, val subtitle: String) {
     TEMALAR("Temalar", "Hazır stil ve tema kodu"),
-    APPEARANCE("Renk & Zemin", "Renk paleti, duvar kağıdı, efekt"),
-    LAYOUT("Ekran & Yerleşim", "Oto uyum, ana panel, dock konumu"),
-    GAUGES("Saat & Gösterge", "Kadran, birim, font, karşılama"),
-    WIDGETS("Widget & Kısayol", "Klima, kart sırası, dock öğeleri"),
-    SYSTEM("Araç & Sistem", "GPS, ses, karartıcı, güncelleme")
+    APPEARANCE("Renk & Zemin", "Renk, duvar kağıdı, efekt"),
+    LAYOUT("Ekran & Yerleşim", "Oto uyum, ölçek, dock konumu"),
+    GAUGES("Gösterge & Saat", "Kadran, birim, font, karşılama"),
+    WIDGETS("Widget & Kısayol", "Kartlar, kısayollar, dock öğeleri"),
+    SCREENS("Açılış & Bekleme", "Açılış ekranı ve ekran koruyucu"),
+    MEDIA_NAV("Müzik & GPS", "Müzik uygulaması, ses ve hız"),
+    SYSTEM("Sistem & Güncelleme", "Ana ekran, karartıcı, güncelleme")
 }
 
 enum class GaugeStyle(val label: String) {
@@ -264,7 +266,8 @@ object BuiltInCatalog {
         WallpaperOption("night_drive", "Gece Otoyolu", R.drawable.img_wp_night_drive),
         WallpaperOption("cyber_cockpit", "Siber Dalga", R.drawable.img_wp_cyber_cockpit),
         WallpaperOption("carbon_sport", "Karbon Spor", R.drawable.img_wp_carbon_sport),
-        WallpaperOption("classic_gt", "Klasik GT", R.drawable.img_wp_classic_gt)
+        WallpaperOption("classic_gt", "Klasik GT", R.drawable.img_wp_classic_gt),
+        WallpaperOption("digital_cluster", "Dijital Kokpit", R.drawable.img_wp_digital_cluster)
     )
 
     val accentSwatches: List<Pair<String, Long>> = listOf(
@@ -393,6 +396,23 @@ object BuiltInCatalog {
             defaultCornerRadius = 20,
             defaultGlow = 0.28f,
             defaultCardOpacity = 0.76f
+        ),
+        ThemePreset(
+            id = "digital_cluster",
+            name = "Dijital Kokpit",
+            subtitle = "OLED siyah • Çift kanat kadran",
+            isLight = false,
+            primaryHex = 0xFFE2E8F0,
+            secondaryHex = 0xFF94A3B8,
+            backgroundHex = 0xFF000000,
+            surfaceHex = 0xFF0C0E12,
+            wallpaperId = "digital_cluster",
+            defaultGauge = GaugeStyle.DIGITAL_MINIMAL,
+            defaultFont = CockpitFont.ORBITRON,
+            defaultIconShape = IconShapeStyle.CIRCLE,
+            defaultCornerRadius = 22,
+            defaultGlow = 0.22f,
+            defaultCardOpacity = 0.85f
         )
     )
 

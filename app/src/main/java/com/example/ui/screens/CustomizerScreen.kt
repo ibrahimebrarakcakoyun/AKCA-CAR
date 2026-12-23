@@ -32,8 +32,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Settings
@@ -78,6 +80,8 @@ private fun iconForCustomizeTab(tab: CustomizeTab): ImageVector = when (tab) {
     CustomizeTab.LAYOUT -> Icons.Filled.Dashboard
     CustomizeTab.GAUGES -> Icons.Filled.Speed
     CustomizeTab.WIDGETS -> Icons.Filled.Widgets
+    CustomizeTab.SCREENS -> Icons.Filled.Bedtime
+    CustomizeTab.MEDIA_NAV -> Icons.Filled.MusicNote
     CustomizeTab.SYSTEM -> Icons.Filled.Settings
 }
 
@@ -183,19 +187,29 @@ fun CustomizerScreen(
                 onMoveShortcutSlot = onMoveShortcutSlot
             )
 
-            CustomizeTab.SYSTEM -> SystemAndSensorsTab(
+            CustomizeTab.SCREENS -> ScreensTab(
+                uiState = uiState,
+                onMutate = onMutate,
+                onPreviewBootSplash = onPreviewBootSplash,
+                onPreviewScreensaver = onPreviewScreensaver
+            )
+
+            CustomizeTab.MEDIA_NAV -> MediaAndGpsTab(
                 uiState = uiState,
                 onRequestGps = onRequestGps,
                 onDisableGps = onDisableGps,
                 onVolumeSlider = onVolumeSlider,
                 onMutate = onMutate,
+                onNotify = onNotify
+            )
+
+            CustomizeTab.SYSTEM -> SystemAndSensorsTab(
+                uiState = uiState,
+                onMutate = onMutate,
                 onCheckUpdates = onCheckUpdates,
                 onCheckAppUpdate = onCheckAppUpdate,
                 onInstallAppUpdate = onInstallAppUpdate,
                 onRequestDefaultLauncher = onRequestDefaultLauncher,
-                onPreviewBootSplash = onPreviewBootSplash,
-                onPreviewScreensaver = onPreviewScreensaver,
-                onNotify = onNotify,
                 onResetAll = onResetAll
             )
         }
@@ -301,20 +315,38 @@ fun CustomizerScreen(
                             onClick = { onSelectTab(CustomizeTab.TEMALAR) }
                         )
 
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "KATEGORİLER",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = tokens.muted,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-
-                        CustomizeTab.entries.forEach { tab ->
-                            CategorySidebarItem(
-                                tab = tab,
-                                selected = tab == uiState.customizeTab,
-                                onClick = { onSelectTab(tab) }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        val sidebarGroups = listOf(
+                            "GÖRÜNÜM & TASARIM" to listOf(
+                                CustomizeTab.TEMALAR,
+                                CustomizeTab.APPEARANCE,
+                                CustomizeTab.LAYOUT,
+                                CustomizeTab.GAUGES
+                            ),
+                            "ARAÇ & KULLANIM" to listOf(
+                                CustomizeTab.WIDGETS,
+                                CustomizeTab.SCREENS,
+                                CustomizeTab.MEDIA_NAV
+                            ),
+                            "SİSTEM" to listOf(
+                                CustomizeTab.SYSTEM
                             )
+                        )
+                        sidebarGroups.forEach { (groupTitle, tabs) ->
+                            Text(
+                                text = groupTitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tokens.muted,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(start = 6.dp, top = 8.dp, bottom = 2.dp)
+                            )
+                            tabs.forEach { tab ->
+                                CategorySidebarItem(
+                                    tab = tab,
+                                    selected = tab == uiState.customizeTab,
+                                    onClick = { onSelectTab(tab) }
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                     }

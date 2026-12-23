@@ -1,6 +1,7 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.location.Location
 import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.lifecycle.AndroidViewModel
@@ -59,6 +60,9 @@ data class CockpitUiState(
     val customizeTab: CustomizeTab = CustomizeTab.TEMALAR,
     val currentTimeMillis: Long = System.currentTimeMillis(),
     val gpsTelemetry: GpsTelemetry = GpsTelemetry(),
+    val tripStartElapsedMs: Long = SystemClock.elapsedRealtime(),
+    val tripDistanceMeters: Double = 0.0,
+    val maxSpeedKmh: Float = 0f,
     val volumeFraction: Float = 0.5f,
     val isMediaPlaying: Boolean = false,
     val nowPlaying: NowPlayingInfo = NowPlayingInfo(),
@@ -100,6 +104,8 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     private var localNowPlaying: NowPlayingInfo? = null
     private var externalNowPlaying: NowPlayingInfo = NowPlayingInfo()
     private var lastAppUpdateCheckElapsedMs: Long = 0L
+    private var lastTripLat: Double? = null
+    private var lastTripLon: Double? = null
 
     private companion object {
         const val UPDATE_CHECK_RESUME_INTERVAL_MS = 10L * 60L * 1000L
@@ -992,8 +998,43 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun startGpsInternal() {
+        val distResult = FloatArray(1)
         gpsTracker.start { telemetry ->
-            _uiState.update { it.copy(gpsTelemetry = telemetry) }
+            var addedDist = 0.0
+            if (telemetry.hasFix) {
+                val prevLat = lastTripLat
+                val prevLon = lastTripLon
+                if (prevLat != null && prevLon != null) {
+                    Location.distanceBetween(prevLat, prevLon, telemetry.latitude, telemetry.longitude, distResult)
+                    val delta = distResult[0]
+                    if (delta in 3f..300f) {
+                        addedDist = delta.toDouble()
+                    }
+                }
+                lastTripLat = telemetry.latitude
+                lastTripLon = telemetry.longitude
+            }
+            val currentKmh = if (telemetry.hasFix) telemetry.speedMps * 3.6f else 0f
+            _uiState.update { state ->
+                state.copy(
+                    gpsTelemetry = telemetry,
+                    tripDistanceMeters = state.tripDistanceMeters + addedDist,
+                    maxSpeedKmh = maxOf(state.maxSpeedKmh, currentKmh)
+                )
+            }
+        }
+    }
+
+    fun resetTripStats() {
+        lastTripLat = null
+        lastTripLon = null
+        _uiState.update {
+            it.copy(
+                tripStartElapsedMs = SystemClock.elapsedRealtime(),
+                tripDistanceMeters = 0.0,
+                maxSpeedKmh = 0f,
+                snackbarMessage = "Yolculuk verileri sıfırlandı"
+            )
         }
     }
 
