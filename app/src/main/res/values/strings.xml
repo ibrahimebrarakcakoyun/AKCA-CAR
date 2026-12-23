@@ -14,4 +14,5 @@
     <string name="cd_temp_down">Sıcaklığı Azalt</string>
     <string name="cd_move_up">Yukarı Taşı</string>
     <string name="cd_move_down">Aşağı Taşı</string>
+    <string name="media_listener_label">AKCA CAR Çalan Müzik Bilgisi</string>
 </resources>

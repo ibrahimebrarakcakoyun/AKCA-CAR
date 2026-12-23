@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         lastInteractionElapsedMs.value = SystemClock.elapsedRealtime()
+        viewModel.onAppResumed()
     }
 }
 
@@ -435,6 +436,7 @@ private fun AkcaCarRoot(
                     config = uiState.config,
                     gpsTelemetry = uiState.gpsTelemetry,
                     currentTimeMillis = uiState.currentTimeMillis,
+                    nowPlaying = uiState.nowPlaying,
                     onWake = {
                         onRecordInteraction()
                         viewModel.dismissScreensaver()

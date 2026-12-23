@@ -70,6 +70,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -84,6 +85,7 @@ import com.example.model.DockAppId
 import com.example.model.GaugeStyle
 import com.example.model.GpsTelemetry
 import com.example.model.SpeedUnit
+import com.example.system.NowPlayingInfo
 import com.example.ui.theme.LocalCockpitTokens
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusGreen
@@ -504,6 +506,8 @@ fun MediaControlWidget(
     volumeFraction: Float,
     trackTitle: String? = null,
     defaultMusicAppLabel: String = "",
+    nowPlaying: NowPlayingInfo = NowPlayingInfo(),
+    hasMediaListenerAccess: Boolean = true,
     onOpenFullPlayer: (() -> Unit)? = null,
     onPlayPause: () -> Unit,
     onPrev: () -> Unit,
@@ -524,6 +528,27 @@ fun MediaControlWidget(
         ),
         label = "eq_phase"
     )
+    val artBitmap = remember(nowPlaying.albumArt) {
+        nowPlaying.albumArt?.asImageBitmap()
+    }
+    val displayTitle = when {
+        nowPlaying.hasTrackInfo -> nowPlaying.title
+        !trackTitle.isNullOrBlank() -> trackTitle
+        defaultMusicAppLabel.isNotBlank() -> defaultMusicAppLabel
+        else -> "Medya Kontrolü"
+    }
+    val displaySubtitle = when {
+        nowPlaying.hasTrackInfo && nowPlaying.subtitleText.isNotBlank() -> nowPlaying.subtitleText
+        nowPlaying.hasTrackInfo && nowPlaying.isPlaying -> "Çalıyor"
+        nowPlaying.hasTrackInfo -> "Duraklatıldı"
+        !trackTitle.isNullOrBlank() && isPlaying -> "Tema içi oynatıcı • Çalıyor"
+        !trackTitle.isNullOrBlank() -> "Tema içi oynatıcı • Duraklatıldı"
+        !hasMediaListenerAccess -> "Şarkı bilgisi için dokun ve izin aç"
+        defaultMusicAppLabel.isNotBlank() && isPlaying -> "$defaultMusicAppLabel • Çalıyor"
+        defaultMusicAppLabel.isNotBlank() -> "$defaultMusicAppLabel • Kontrol hazır"
+        isPlaying -> "Çalma aktif • Açmak için dokun"
+        else -> "Tema içi kontrol • Dokun ve aç"
+    }
 
     CockpitCard(
         modifier = modifier.fillMaxWidth(),
@@ -545,34 +570,39 @@ fun MediaControlWidget(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_akca_icon),
-                        contentDescription = "AKCA CAR Medya",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                    )
+                    if (artBitmap != null) {
+                        Image(
+                            bitmap = artBitmap,
+                            contentDescription = "Albüm Kapağı",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                        )
+                    } else {
+                        Image(
+                            painter = painterResource(R.drawable.ic_akca_icon),
+                            contentDescription = "AKCA CAR Medya",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                        )
+                    }
                     Column {
                         Text(
-                            text = trackTitle ?: defaultMusicAppLabel.ifBlank { "Medya Kontrolü" },
+                            text = displayTitle,
                             style = MaterialTheme.typography.titleSmall,
                             color = tokens.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = when {
-                                trackTitle != null && isPlaying -> "Tema içi oynatıcı • Çalıyor"
-                                trackTitle != null -> "Tema içi oynatıcı • Duraklatıldı"
-                                defaultMusicAppLabel.isNotBlank() && isPlaying -> "$defaultMusicAppLabel • Çalıyor"
-                                defaultMusicAppLabel.isNotBlank() -> "$defaultMusicAppLabel • Kontrol hazır"
-                                isPlaying -> "Çalma aktif • Açmak için dokun"
-                                else -> "Tema içi kontrol • Dokun ve aç"
-                            },
+                            text = displaySubtitle,
                             style = MaterialTheme.typography.labelSmall,
                             color = tokens.muted,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

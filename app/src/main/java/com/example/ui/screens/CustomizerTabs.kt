@@ -981,6 +981,7 @@ fun SystemAndSensorsTab(
 
     DefaultMusicAppCard(
         config = cfg,
+        hasMediaListenerAccess = uiState.hasMediaListenerAccess,
         onMutate = onMutate,
         onNotify = onNotify
     )

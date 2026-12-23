@@ -64,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -74,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.CockpitConfig
 import com.example.system.LocalTrack
+import com.example.system.MediaNotificationListener
 import com.example.system.launchAppByPackage
 import com.example.ui.components.CockpitCard
 import com.example.ui.theme.LocalCockpitTokens
@@ -206,6 +208,53 @@ fun MediaPlayerScreen(
             }
         }
 
+        if (!uiState.hasMediaListenerAccess && currentTrack == null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    onClick = {
+                        MediaNotificationListener.openNotificationAccessSettings(context)
+                        onNotify("Listeden AKCA CAR için bildirim erişimini açın")
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = tokens.surface.copy(alpha = 0.85f),
+                    border = BorderStroke(0.75.dp, tokens.primary.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth().testTag("media_enable_info_access_btn")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "Çalan şarkı adı ve albüm kapağı kapalı",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = tokens.onSurface,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Spotify, YouTube Music vb. şarkı bilgisi için dokunup izin açın.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.muted
+                            )
+                        }
+                        Text(
+                            text = "İzni Aç",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = tokens.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
         if (showMusicPicker) {
             MusicAppPickerDialog(
                 selectedPackage = uiState.config.defaultMusicAppPackage,
@@ -239,37 +288,67 @@ fun MediaPlayerScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         // Track art / Visualizer centerpiece
+                        val nowPlaying = uiState.nowPlaying
+                        val artBitmap = remember(nowPlaying.albumArt) {
+                            nowPlaying.albumArt?.asImageBitmap()
+                        }
+                        val displayTitle = when {
+                            nowPlaying.hasTrackInfo -> nowPlaying.title
+                            currentTrack != null -> currentTrack.title
+                            else -> "Sistem Medya Kontrolü"
+                        }
+                        val displaySubtitle = when {
+                            nowPlaying.hasTrackInfo && nowPlaying.subtitleText.isNotBlank() -> buildString {
+                                append(nowPlaying.subtitleText)
+                                if (nowPlaying.album.isNotBlank() && nowPlaying.album != nowPlaying.title) {
+                                    append(" • ")
+                                    append(nowPlaying.album)
+                                }
+                            }
+                            nowPlaying.hasTrackInfo && nowPlaying.isPlaying -> "Çalıyor"
+                            nowPlaying.hasTrackInfo -> "Duraklatıldı"
+                            currentTrack != null && uiState.isMediaPlaying -> "Çalıyor • ${uiState.currentTrackIndex + 1}/${uiState.playlist.size}"
+                            currentTrack != null -> "Duraklatıldı • ${uiState.currentTrackIndex + 1}/${uiState.playlist.size}"
+                            uiState.isMediaPlaying -> "Arka plan oynatma komutu aktif"
+                            else -> "Cihazdaki veya USB'deki müziği buradan yönetin"
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Image(
-                                painter = painterResource(R.drawable.ic_akca_logo),
-                                contentDescription = "AKCA CAR Medya",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(76.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                            )
+                            if (artBitmap != null) {
+                                Image(
+                                    bitmap = artBitmap,
+                                    contentDescription = "Albüm Kapağı",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(76.dp)
+                                        .clip(RoundedCornerShape(18.dp))
+                                )
+                            } else {
+                                Image(
+                                    painter = painterResource(R.drawable.ic_akca_logo),
+                                    contentDescription = "AKCA CAR Medya",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(76.dp)
+                                        .clip(RoundedCornerShape(18.dp))
+                                )
+                            }
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    text = currentTrack?.title ?: "Sistem Medya Kontrolü",
+                                    text = displayTitle,
                                     style = MaterialTheme.typography.titleLarge,
                                     color = tokens.onSurface,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = when {
-                                        currentTrack != null && uiState.isMediaPlaying -> "Çalıyor • ${uiState.currentTrackIndex + 1}/${uiState.playlist.size}"
-                                        currentTrack != null -> "Duraklatıldı • ${uiState.currentTrackIndex + 1}/${uiState.playlist.size}"
-                                        uiState.isMediaPlaying -> "Arka plan oynatma komutu aktif"
-                                        else -> "Cihazdaki veya USB'deki müziği buradan yönetin"
-                                    },
+                                    text = displaySubtitle,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = tokens.muted,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -302,12 +381,14 @@ fun MediaPlayerScreen(
                             }
                         }
 
-                        // Seek bar (shown when playing local track)
-                        if (currentTrack != null && uiState.mediaDurationMs > 0) {
+                        // Seek bar (local track or active external session with duration)
+                        val seekDurationMs = if (currentTrack != null) uiState.mediaDurationMs else uiState.nowPlaying.durationMs.toInt()
+                        val seekPositionMs = if (currentTrack != null) uiState.mediaPositionMs else uiState.nowPlaying.positionMs.toInt()
+                        if (seekDurationMs > 0) {
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 Slider(
-                                    value = uiState.mediaPositionMs.toFloat().coerceIn(0f, uiState.mediaDurationMs.toFloat()),
-                                    valueRange = 0f..uiState.mediaDurationMs.toFloat(),
+                                    value = seekPositionMs.toFloat().coerceIn(0f, seekDurationMs.toFloat()),
+                                    valueRange = 0f..seekDurationMs.toFloat(),
                                     onValueChange = { onSeek(it.toInt()) },
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -315,8 +396,8 @@ fun MediaPlayerScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text(formatDuration(uiState.mediaPositionMs), style = MaterialTheme.typography.labelSmall, color = tokens.muted)
-                                    Text(formatDuration(uiState.mediaDurationMs), style = MaterialTheme.typography.labelSmall, color = tokens.muted)
+                                    Text(formatDuration(seekPositionMs), style = MaterialTheme.typography.labelSmall, color = tokens.muted)
+                                    Text(formatDuration(seekDurationMs), style = MaterialTheme.typography.labelSmall, color = tokens.muted)
                                 }
                             }
                         }

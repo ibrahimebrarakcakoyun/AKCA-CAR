@@ -2,9 +2,15 @@ package com.example.ui.screens
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -16,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -23,8 +30,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,6 +52,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -53,20 +66,23 @@ import com.example.model.CockpitConfig
 import com.example.model.GpsTelemetry
 import com.example.model.ScreensaverStyle
 import com.example.model.SpeedUnit
-import com.example.ui.components.CarBrandCatalog
+import com.example.system.NowPlayingInfo
 import com.example.ui.components.CarBrandLogoGraphic
 import com.example.ui.theme.LocalCockpitTokens
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 fun ScreensaverOverlay(
     config: CockpitConfig,
     gpsTelemetry: GpsTelemetry,
     currentTimeMillis: Long,
+    nowPlaying: NowPlayingInfo = NowPlayingInfo(),
     onWake: () -> Unit
 ) {
     val tokens = LocalCockpitTokens.current
@@ -139,6 +155,8 @@ fun ScreensaverOverlay(
     val showLogoBlock = config.screensaverShowLogo && config.screensaverStyle != ScreensaverStyle.BIG_CLOCK
     val showClockBlock = config.screensaverStyle != ScreensaverStyle.LOGO_ONLY
     val showSpeedBlock = config.screensaverStyle == ScreensaverStyle.SPEED_CLOCK
+    val hasCustomImage = !config.screensaverCustomImageUri.isNullOrBlank()
+    val showMusicBadge = config.screensaverShowMusicInfo && nowPlaying.hasTrackInfo
 
     Box(
         modifier = Modifier
@@ -151,20 +169,45 @@ fun ScreensaverOverlay(
             )
             .testTag("screensaver_overlay")
     ) {
-        // Very subtle ambient aura tinted with the active cockpit color
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            tokens.primary.copy(alpha = 0.14f),
-                            tokens.secondary.copy(alpha = 0.04f),
-                            Color.Transparent
+        // Optional user-selected background image with smooth readability scrim
+        if (hasCustomImage) {
+            AsyncImage(
+                model = config.screensaverCustomImageUri,
+                contentDescription = "Ekran Koruyucu Arka Planı",
+                contentScale = if (config.screensaverImageFit) ContentScale.Fit else ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(config.screensaverImageOpacity.coerceIn(0.15f, 1f))
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFF020408).copy(alpha = 0.55f),
+                                Color(0xFF020408).copy(alpha = 0.30f),
+                                Color(0xFF020408).copy(alpha = 0.68f)
+                            )
                         )
                     )
-                )
-        )
+            )
+        } else {
+            // Subtle ambient aura tinted with the active cockpit color
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                tokens.primary.copy(alpha = 0.14f),
+                                tokens.secondary.copy(alpha = 0.04f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+        }
 
         BoxWithConstraints(
             modifier = Modifier
@@ -183,131 +226,142 @@ fun ScreensaverOverlay(
                 else -> 72.sp
             }
 
-            if (isWide && showClockBlock && (showLogoBlock || showSpeedBlock)) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .offset(x = offsetX, y = offsetY),
-                    horizontalArrangement = Arrangement.spacedBy(44.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (showLogoBlock && !showSpeedBlock) {
-                        ScreensaverBrandLogo(config = config, tint = Color(0xFFE2E8F0), accent = tokens.primary, widthDp = 190, heightDp = 132)
-                    }
-                    if (showSpeedBlock) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .offset(x = offsetX, y = offsetY),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(if (isWide) 22.dp else 18.dp)
+            ) {
+                if (isWide && showClockBlock && (showLogoBlock || showSpeedBlock)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(44.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (showLogoBlock && !showSpeedBlock) {
+                            ScreensaverBrandLogo(config = config, tint = Color(0xFFE2E8F0), accent = tokens.primary, widthDp = 190, heightDp = 132)
+                        }
+                        if (showSpeedBlock) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = "$speedValue",
+                                    fontFamily = tokens.displayFont,
+                                    fontSize = 82.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = tokens.primary
+                                )
+                                Text(
+                                    text = unitLabel,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color(0xFF94A3B8)
+                                )
+                                if (config.screensaverShowLogo) {
+                                    Spacer(Modifier.height(10.dp))
+                                    ScreensaverBrandLogo(config = config, tint = Color(0xFFE2E8F0), accent = tokens.primary, widthDp = 96, heightDp = 56)
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(108.dp)
+                                    .background(Color.White.copy(alpha = 0.14f))
+                            )
+                        }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = "$speedValue",
+                                text = timeText,
                                 fontFamily = tokens.displayFont,
-                                fontSize = 82.sp,
+                                fontSize = clockSize,
                                 fontWeight = FontWeight.Bold,
-                                color = tokens.primary
+                                color = Color(0xFFF1F5F9),
+                                letterSpacing = 2.sp
                             )
-                            Text(
-                                text = unitLabel,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Color(0xFF94A3B8)
-                            )
-                            if (config.screensaverShowLogo) {
-                                Spacer(Modifier.height(10.dp))
-                                ScreensaverBrandLogo(config = config, tint = Color(0xFFE2E8F0), accent = tokens.primary, widthDp = 96, heightDp = 56)
+                            if (config.screensaverShowDate) {
+                                Text(
+                                    text = dateText,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = Color(0xFFCBD5E1)
+                                )
+                            }
+                            if (!showMusicBadge && config.bootSplashSubtitle.isNotBlank() && config.screensaverStyle == ScreensaverStyle.CLOCK_LOGO) {
+                                Spacer(Modifier.height(12.dp))
+                                ScreensaverTagPill(text = config.bootSplashSubtitle, accent = tokens.primary)
                             }
                         }
-                        Box(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .height(108.dp)
-                                .background(Color.White.copy(alpha = 0.14f))
-                        )
                     }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = timeText,
-                            fontFamily = tokens.displayFont,
-                            fontSize = clockSize,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFF1F5F9),
-                            letterSpacing = 2.sp
-                        )
-                        if (config.screensaverShowDate) {
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        if (showLogoBlock) {
+                            val lw = if (config.screensaverStyle == ScreensaverStyle.LOGO_ONLY) 240 else 170
+                            val lh = if (config.screensaverStyle == ScreensaverStyle.LOGO_ONLY) 168 else 112
+                            ScreensaverBrandLogo(config = config, tint = Color(0xFFE2E8F0), accent = tokens.primary, widthDp = lw, heightDp = lh)
+                        }
+                        if (showClockBlock) {
                             Text(
-                                text = dateText,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = Color(0xFF94A3B8)
+                                text = timeText,
+                                fontFamily = tokens.displayFont,
+                                fontSize = clockSize,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFF1F5F9),
+                                letterSpacing = 2.sp,
+                                textAlign = TextAlign.Center
                             )
                         }
-                        if (config.bootSplashSubtitle.isNotBlank() && config.screensaverStyle == ScreensaverStyle.CLOCK_LOGO) {
-                            Spacer(Modifier.height(12.dp))
-                            ScreensaverTagPill(text = config.bootSplashSubtitle, accent = tokens.primary)
+                        if (showSpeedBlock) {
+                            Row(
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "$speedValue",
+                                    fontFamily = tokens.displayFont,
+                                    fontSize = 48.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = tokens.primary
+                                )
+                                Text(
+                                    text = unitLabel,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color(0xFFCBD5E1),
+                                    modifier = Modifier.padding(bottom = 8.dp)
+                                )
+                            }
+                        }
+                        if (config.screensaverShowDate && showClockBlock) {
+                            Text(
+                                text = dateText,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color(0xFFCBD5E1),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        if (config.screensaverStyle == ScreensaverStyle.LOGO_ONLY) {
+                            val title = config.bootSplashTitle.trim().ifBlank { config.carModel }
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = Color(0xFFE2E8F0),
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        val subtitle = config.bootSplashSubtitle.trim()
+                        if (!showMusicBadge && subtitle.isNotEmpty() && config.screensaverStyle != ScreensaverStyle.BIG_CLOCK) {
+                            ScreensaverTagPill(text = subtitle, accent = tokens.primary)
                         }
                     }
                 }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .offset(x = offsetX, y = offsetY),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    if (showLogoBlock) {
-                        val lw = if (config.screensaverStyle == ScreensaverStyle.LOGO_ONLY) 240 else 170
-                        val lh = if (config.screensaverStyle == ScreensaverStyle.LOGO_ONLY) 168 else 112
-                        ScreensaverBrandLogo(config = config, tint = Color(0xFFE2E8F0), accent = tokens.primary, widthDp = lw, heightDp = lh)
-                    }
-                    if (showClockBlock) {
-                        Text(
-                            text = timeText,
-                            fontFamily = tokens.displayFont,
-                            fontSize = clockSize,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFF1F5F9),
-                            letterSpacing = 2.sp,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                    if (showSpeedBlock) {
-                        Row(
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "$speedValue",
-                                fontFamily = tokens.displayFont,
-                                fontSize = 48.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = tokens.primary
-                            )
-                            Text(
-                                text = unitLabel,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Color(0xFF94A3B8),
-                                modifier = Modifier.padding(bottom = 8.dp)
-                            )
-                        }
-                    }
-                    if (config.screensaverShowDate && showClockBlock) {
-                        Text(
-                            text = dateText,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color(0xFF94A3B8),
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                    if (config.screensaverStyle == ScreensaverStyle.LOGO_ONLY) {
-                        val title = config.bootSplashTitle.trim().ifBlank { config.carModel }
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = Color(0xFFE2E8F0),
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                    val subtitle = config.bootSplashSubtitle.trim()
-                    if (subtitle.isNotEmpty() && config.screensaverStyle != ScreensaverStyle.BIG_CLOCK) {
-                        ScreensaverTagPill(text = subtitle, accent = tokens.primary)
-                    }
+
+                // Live now-playing music pill
+                if (showMusicBadge) {
+                    ScreensaverNowPlayingPill(
+                        nowPlaying = nowPlaying,
+                        accent = tokens.primary,
+                        modifier = Modifier.widthIn(max = if (isWide) 480.dp else 360.dp)
+                    )
                 }
             }
 
@@ -329,6 +383,108 @@ fun ScreensaverOverlay(
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = config.screensaverDimLevel.coerceIn(0f, 0.75f)))
             )
+        }
+    }
+}
+
+@Composable
+private fun ScreensaverNowPlayingPill(
+    nowPlaying: NowPlayingInfo,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val infinite = rememberInfiniteTransition(label = "ss_eq")
+    val phase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
+        label = "ss_eq_phase"
+    )
+    val artBitmap = remember(nowPlaying.albumArt) {
+        nowPlaying.albumArt?.asImageBitmap()
+    }
+    val secondaryLine = nowPlaying.subtitleText.ifBlank {
+        if (nowPlaying.isPlaying) "Çalıyor" else "Duraklatıldı"
+    }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = Color(0xFF0A0F1A).copy(alpha = 0.72f),
+        border = BorderStroke(0.75.dp, accent.copy(alpha = 0.35f)),
+        modifier = modifier.testTag("screensaver_now_playing_pill")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (artBitmap != null) {
+                Image(
+                    bitmap = artBitmap,
+                    contentDescription = "Albüm Kapağı",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accent.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.MusicNote,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = nowPlaying.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color(0xFFF8FAFC),
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = secondaryLine,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFCBD5E1),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.Bottom,
+                modifier = Modifier.height(16.dp)
+            ) {
+                repeat(4) { i ->
+                    val frac = if (nowPlaying.isPlaying) {
+                        0.28f + 0.72f * ((sin(phase + i * 1.2f) + 1f) / 2f)
+                    } else 0.25f
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .height((16f * frac).dp)
+                            .clip(CircleShape)
+                            .background(accent)
+                    )
+                }
+            }
         }
     }
 }

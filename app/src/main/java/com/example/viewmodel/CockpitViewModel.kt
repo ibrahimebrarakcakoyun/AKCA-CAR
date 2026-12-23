@@ -29,7 +29,14 @@ import com.example.system.DefaultLauncherHelper
 import com.example.system.GpsSpeedTracker
 import com.example.system.LocalAudioPlayer
 import com.example.system.LocalTrack
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import androidx.core.net.toUri
+import com.example.system.MediaControlAction
 import com.example.system.MediaControllerHelper
+import com.example.system.MediaNotificationListener
+import com.example.system.NowPlayingInfo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +44,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 data class CockpitUiState(
@@ -51,6 +59,8 @@ data class CockpitUiState(
     val gpsTelemetry: GpsTelemetry = GpsTelemetry(),
     val volumeFraction: Float = 0.5f,
     val isMediaPlaying: Boolean = false,
+    val nowPlaying: NowPlayingInfo = NowPlayingInfo(),
+    val hasMediaListenerAccess: Boolean = false,
     val playlist: List<LocalTrack> = emptyList(),
     val currentTrackIndex: Int = -1,
     val mediaPositionMs: Int = 0,
@@ -84,11 +94,14 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     private val gpsTracker = GpsSpeedTracker(application)
     private val mediaHelper = MediaControllerHelper(application)
     private val localPlayer = LocalAudioPlayer(application)
+    private var localNowPlaying: NowPlayingInfo? = null
+    private var externalNowPlaying: NowPlayingInfo = NowPlayingInfo()
 
     private val _uiState = MutableStateFlow(
         CockpitUiState(
             volumeFraction = mediaHelper.getVolumeFraction(),
-            isMediaPlaying = mediaHelper.isMusicActive()
+            isMediaPlaying = mediaHelper.isMusicActive(),
+            hasMediaListenerAccess = MediaNotificationListener.isNotificationAccessEnabled(application)
         )
     )
     val uiState: StateFlow<CockpitUiState> = _uiState.asStateFlow()
@@ -127,8 +140,18 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                     showBootSplash = savedConfig.bootSplashEnabled
                 )
             }
+            MediaNotificationListener.setPreferredPackage(getApplication(), savedConfig.defaultMusicAppPackage)
+            refreshMediaAccessAndSession()
             checkCatalogUpdates(silent = true)
             checkAppUpdate(silent = true)
+        }
+
+        // Observe live MediaSession track metadata from active music apps (Spotify, YouTube Music, etc.)
+        viewModelScope.launch {
+            MediaNotificationListener.nowPlaying.collect { info ->
+                externalNowPlaying = info
+                syncNowPlayingState()
+            }
         }
 
         // Listen for in-process PackageInstaller session results
@@ -176,10 +199,20 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             while (true) {
                 val cal = Calendar.getInstance()
                 val playingLocal = _uiState.value.currentTrackIndex >= 0 && localPlayer.isPlaying()
+                val hasAccess = MediaNotificationListener.isNotificationAccessEnabled(getApplication())
                 _uiState.update { state ->
+                    val effectivePlaying = if (state.currentTrackIndex >= 0 && state.playlist.isNotEmpty()) {
+                        playingLocal
+                    } else if (hasAccess && externalNowPlaying.hasTrackInfo) {
+                        externalNowPlaying.isPlaying
+                    } else {
+                        state.isMediaPlaying
+                    }
                     state.copy(
                         currentTimeMillis = cal.timeInMillis,
                         volumeFraction = mediaHelper.getVolumeFraction(),
+                        hasMediaListenerAccess = hasAccess,
+                        isMediaPlaying = effectivePlaying,
                         mediaPositionMs = if (playingLocal) localPlayer.currentPositionMs() else state.mediaPositionMs,
                         mediaDurationMs = if (playingLocal) localPlayer.durationMs() else state.mediaDurationMs
                     )
@@ -226,10 +259,52 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun updateConfig(transform: (CockpitConfig) -> CockpitConfig) {
-        val next = transform(_uiState.value.config)
+        val prev = _uiState.value.config
+        val next = transform(prev)
         _uiState.update { it.copy(config = next) }
+        if (prev.defaultMusicAppPackage != next.defaultMusicAppPackage) {
+            MediaNotificationListener.setPreferredPackage(getApplication(), next.defaultMusicAppPackage)
+        }
         viewModelScope.launch {
             repository.saveConfig(next)
+        }
+    }
+
+    fun onAppResumed() {
+        refreshMediaAccessAndSession()
+    }
+
+    private fun refreshMediaAccessAndSession() {
+        val app = getApplication<Application>()
+        val hasAccess = MediaNotificationListener.isNotificationAccessEnabled(app)
+        _uiState.update { it.copy(hasMediaListenerAccess = hasAccess) }
+        MediaNotificationListener.refresh(app, _uiState.value.config.defaultMusicAppPackage)
+    }
+
+    private fun syncNowPlayingState() {
+        val hasAccess = MediaNotificationListener.isNotificationAccessEnabled(getApplication())
+        val state = _uiState.value
+        val usingLocal = state.currentTrackIndex >= 0 && state.playlist.isNotEmpty()
+        val effective = when {
+            usingLocal -> (localNowPlaying ?: NowPlayingInfo(
+                hasAccess = hasAccess,
+                isLocalSource = true,
+                appLabel = "AKCA CAR",
+                title = state.playlist.getOrNull(state.currentTrackIndex)?.title.orEmpty(),
+                isPlaying = localPlayer.isPlaying(),
+                durationMs = localPlayer.durationMs().toLong(),
+                positionMs = localPlayer.currentPositionMs().toLong()
+            ))
+            else -> externalNowPlaying.copy(hasAccess = hasAccess)
+        }
+        _uiState.update {
+            it.copy(
+                hasMediaListenerAccess = hasAccess,
+                nowPlaying = effective,
+                isMediaPlaying = if (usingLocal) localPlayer.isPlaying()
+                else if (hasAccess && externalNowPlaying.hasTrackInfo) externalNowPlaying.isPlaying
+                else it.isMediaPlaying
+            )
         }
     }
 
@@ -623,34 +698,107 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                 isMediaPlaying = false
             )
         }
+        localNowPlaying = NowPlayingInfo(
+            hasAccess = _uiState.value.hasMediaListenerAccess,
+            isLocalSource = true,
+            appLabel = "AKCA CAR",
+            title = track.title,
+            isPlaying = false
+        )
+        syncNowPlayingState()
+        viewModelScope.launch {
+            val extracted = extractLocalTrackMetadata(track)
+            if (_uiState.value.currentTrackIndex == index) {
+                localNowPlaying = extracted.copy(
+                    hasAccess = _uiState.value.hasMediaListenerAccess,
+                    isPlaying = localPlayer.isPlaying()
+                )
+                syncNowPlayingState()
+            }
+        }
         localPlayer.playUri(
             uriString = track.uriString,
             onPrepared = { dur ->
+                localNowPlaying = (localNowPlaying ?: NowPlayingInfo(isLocalSource = true, appLabel = "AKCA CAR", title = track.title))
+                    .copy(isPlaying = true, durationMs = dur.toLong(), positionMs = 0L)
                 _uiState.update {
                     it.copy(isMediaPlaying = true, mediaDurationMs = dur, mediaPositionMs = 0)
                 }
+                syncNowPlayingState()
             },
             onError = { msg ->
+                localNowPlaying = localNowPlaying?.copy(isPlaying = false)
                 _uiState.update { it.copy(isMediaPlaying = false, snackbarMessage = msg) }
+                syncNowPlayingState()
             }
         )
+    }
+
+    private suspend fun extractLocalTrackMetadata(track: LocalTrack): NowPlayingInfo = withContext(Dispatchers.IO) {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(getApplication<Application>(), track.uriString.toUri())
+            val title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() } ?: track.title
+            val artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                ?.trim()
+                .orEmpty()
+            val album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+                ?.trim()
+                .orEmpty()
+            val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0L
+            val artBytes = runCatching { retriever.embeddedPicture }.getOrNull()
+            val art = artBytes?.let { bytes ->
+                runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+            }
+            NowPlayingInfo(
+                isLocalSource = true,
+                appLabel = "AKCA CAR",
+                title = title,
+                artist = artist,
+                album = album,
+                albumArt = art,
+                durationMs = duration.coerceAtLeast(0L)
+            )
+        } catch (_: Exception) {
+            NowPlayingInfo(isLocalSource = true, appLabel = "AKCA CAR", title = track.title)
+        } finally {
+            runCatching { retriever.release() }
+        }
     }
 
     fun seekMediaTo(positionMs: Int) {
         if (_uiState.value.currentTrackIndex >= 0) {
             localPlayer.seekTo(positionMs)
             _uiState.update { it.copy(mediaPositionMs = positionMs) }
+        } else {
+            MediaNotificationListener.seekExternal(
+                getApplication(),
+                positionMs.toLong(),
+                _uiState.value.config.defaultMusicAppPackage
+            )
         }
     }
 
     fun togglePlayPause() {
         if (_uiState.value.currentTrackIndex >= 0 && _uiState.value.playlist.isNotEmpty()) {
             val nowPlaying = localPlayer.togglePlayPause()
+            localNowPlaying = localNowPlaying?.copy(isPlaying = nowPlaying)
             _uiState.update { it.copy(isMediaPlaying = nowPlaying) }
+            syncNowPlayingState()
         } else {
             val targetPkg = _uiState.value.config.defaultMusicAppPackage
-            mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, targetPkg)
-            _uiState.update { it.copy(isMediaPlaying = !it.isMediaPlaying) }
+            val handled = MediaNotificationListener.dispatchControl(
+                getApplication(),
+                MediaControlAction.PLAY_PAUSE,
+                targetPkg
+            )
+            if (!handled) {
+                mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, targetPkg)
+                _uiState.update { it.copy(isMediaPlaying = !it.isMediaPlaying) }
+            }
         }
     }
 
@@ -661,7 +809,15 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             val nextIdx = (cur + 1) % list.size
             selectTrackAt(nextIdx)
         } else {
-            mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, _uiState.value.config.defaultMusicAppPackage)
+            val targetPkg = _uiState.value.config.defaultMusicAppPackage
+            val handled = MediaNotificationListener.dispatchControl(
+                getApplication(),
+                MediaControlAction.NEXT,
+                targetPkg
+            )
+            if (!handled) {
+                mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, targetPkg)
+            }
         }
     }
 
@@ -676,7 +832,15 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             val prevIdx = if (cur - 1 < 0) list.lastIndex else cur - 1
             selectTrackAt(prevIdx)
         } else {
-            mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS, _uiState.value.config.defaultMusicAppPackage)
+            val targetPkg = _uiState.value.config.defaultMusicAppPackage
+            val handled = MediaNotificationListener.dispatchControl(
+                getApplication(),
+                MediaControlAction.PREVIOUS,
+                targetPkg
+            )
+            if (!handled) {
+                mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS, targetPkg)
+            }
         }
     }
 

@@ -283,6 +283,8 @@ fun DashboardScreen(
                         volumeFraction = uiState.volumeFraction,
                         trackTitle = uiState.playlist.getOrNull(uiState.currentTrackIndex)?.title,
                         defaultMusicAppLabel = uiState.config.defaultMusicAppLabel,
+                        nowPlaying = uiState.nowPlaying,
+                        hasMediaListenerAccess = uiState.hasMediaListenerAccess,
                         onOpenFullPlayer = if (isEdit) null else onOpenMedia,
                         onPlayPause = onPlayPause,
                         onPrev = onPrevTrack,

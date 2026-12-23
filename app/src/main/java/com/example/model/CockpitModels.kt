@@ -479,6 +479,10 @@ data class CockpitConfig(
     val screensaverShowDate: Boolean = true,
     val screensaverShowSeconds: Boolean = false,
     val screensaverBurnInShift: Boolean = true,
+    val screensaverCustomImageUri: String? = null,
+    val screensaverImageOpacity: Float = 0.55f,
+    val screensaverImageFit: Boolean = false,
+    val screensaverShowMusicInfo: Boolean = true,
     val defaultMusicAppPackage: String = "",
     val defaultMusicAppLabel: String = "",
     val nightDimmer: Float = 0f,
@@ -583,6 +587,10 @@ data class CockpitConfig(
         put("screensaverShowDate", screensaverShowDate)
         put("screensaverShowSeconds", screensaverShowSeconds)
         put("screensaverBurnInShift", screensaverBurnInShift)
+        put("screensaverCustomImageUri", screensaverCustomImageUri ?: "")
+        put("screensaverImageOpacity", screensaverImageOpacity.toDouble())
+        put("screensaverImageFit", screensaverImageFit)
+        put("screensaverShowMusicInfo", screensaverShowMusicInfo)
         put("defaultMusicAppPackage", defaultMusicAppPackage)
         put("defaultMusicAppLabel", defaultMusicAppLabel)
         put("nightDimmer", nightDimmer.toDouble())
@@ -702,6 +710,10 @@ data class CockpitConfig(
                 screensaverShowDate = json.optBoolean("screensaverShowDate", base.screensaverShowDate),
                 screensaverShowSeconds = json.optBoolean("screensaverShowSeconds", base.screensaverShowSeconds),
                 screensaverBurnInShift = json.optBoolean("screensaverBurnInShift", base.screensaverBurnInShift),
+                screensaverCustomImageUri = json.optString("screensaverCustomImageUri", "").ifBlank { null },
+                screensaverImageOpacity = json.optDouble("screensaverImageOpacity", base.screensaverImageOpacity.toDouble()).toFloat().coerceIn(0.15f, 1f),
+                screensaverImageFit = json.optBoolean("screensaverImageFit", base.screensaverImageFit),
+                screensaverShowMusicInfo = json.optBoolean("screensaverShowMusicInfo", base.screensaverShowMusicInfo),
                 defaultMusicAppPackage = json.optString("defaultMusicAppPackage", base.defaultMusicAppPackage),
                 defaultMusicAppLabel = json.optString("defaultMusicAppLabel", base.defaultMusicAppLabel).take(40),
                 nightDimmer = json.optDouble("nightDimmer", base.nightDimmer.toDouble()).toFloat().coerceIn(0f, 0.7f),
@@ -724,6 +736,7 @@ object PresetShareCodec {
         val safeJson = config.toJson().apply {
             remove("customWallpaperUri")
             remove("bootSplashCustomImageUri")
+            remove("screensaverCustomImageUri")
             remove("gpsSpeedEnabled")
             remove("previewSpeedMode")
             put("dockItems", JSONArray(config.dockItems.map { it.toJson(includeLocalUri = false) }))

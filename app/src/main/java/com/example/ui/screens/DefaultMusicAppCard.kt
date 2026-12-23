@@ -62,6 +62,7 @@ import java.util.Locale
 @Composable
 fun DefaultMusicAppCard(
     config: CockpitConfig,
+    hasMediaListenerAccess: Boolean = false,
     onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit,
     onNotify: (String) -> Unit = {}
 ) {
@@ -143,6 +144,45 @@ fun DefaultMusicAppCard(
                         Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Aç")
+                    }
+                }
+            }
+
+            val hasListenerAccess = hasMediaListenerAccess
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = tokens.surface.copy(alpha = 0.7f),
+                border = BorderStroke(0.75.dp, if (hasListenerAccess) tokens.primary.copy(alpha = 0.35f) else tokens.muted.copy(alpha = 0.25f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = if (hasListenerAccess) "Şarkı Bilgisi Gösterimi: Aktif" else "Şarkı Bilgisi Gösterimi: Kapalı",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (hasListenerAccess) tokens.primary else tokens.onSurface,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Çalan şarkı adı, sanatçı ve albüm kapağını medya kontrolcüsünde ve ekran koruyucuda göstermek için.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.muted
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            com.example.system.MediaNotificationListener.openNotificationAccessSettings(context)
+                            onNotify("Listeden AKCA CAR için erişimi açın")
+                        },
+                        modifier = Modifier.testTag("open_media_listener_settings_btn")
+                    ) {
+                        Text(if (hasListenerAccess) "Ayarlar" else "İzni Aç")
                     }
                 }
             }
