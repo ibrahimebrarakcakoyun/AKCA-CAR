@@ -14,8 +14,9 @@ android {
 
   defaultConfig {
     applicationId = "com.akcacar.launcher"
-    minSdk = 24
+    minSdk = 23
     targetSdk = 37
+    multiDexEnabled = true
     versionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 1
     versionName = (project.findProperty("appVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "1.0"
 

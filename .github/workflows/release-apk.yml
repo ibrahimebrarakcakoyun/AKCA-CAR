@@ -2,23 +2,14 @@ name: Build & Release AKCA CAR APK
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - "main"
   workflow_dispatch:
     inputs:
       version_name:
-        description: 'Sürüm adı (ör. 1.0.1)'
+        description: 'Özel sürüm adı (boş bırakılırsa 1.0.<run_number>)'
         required: false
-        default: '1.0.1'
-      release_notes:
-        description: 'Sürüm notları'
-        required: false
-        default: 'Performans iyileştirmeleri ve hata düzeltmeleri.'
-      mandatory:
-        description: 'Zorunlu güncelleme mi?'
-        required: false
-        type: boolean
-        default: false
+        default: ''
 
 permissions:
   contents: write
@@ -31,11 +22,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Remove local.properties if present
+        run: rm -f local.properties
+
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -43,17 +37,18 @@ jobs:
       - name: Resolve version info
         id: version
         shell: bash
+        env:
+          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
         run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            VER_NAME="${GITHUB_REF_NAME#v}"
-          elif [[ -n "${{ github.event.inputs.version_name }}" ]]; then
-            VER_NAME="${{ github.event.inputs.version_name }}"
-          else
-            VER_NAME="1.0.0"
-          fi
           VER_CODE="${{ github.run_number }}"
-          echo "name=${VER_NAME}" >> "$GITHUB_OUTPUT"
+          if [[ -n "$INPUT_VERSION_NAME" ]]; then
+            VER_NAME="$INPUT_VERSION_NAME"
+          else
+            VER_NAME="1.0.${VER_CODE}"
+          fi
           echo "code=${VER_CODE}" >> "$GITHUB_OUTPUT"
+          echo "name=${VER_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Version: ${VER_NAME} (versionCode=${VER_CODE})"
 
       - name: Prepare optional .env secrets
         shell: bash
@@ -69,96 +64,58 @@ jobs:
           [[ -n "$APP_UPDATE_URL" ]] && echo "APP_UPDATE_URL=${APP_UPDATE_URL}" >> .env
           [[ -n "$APP_UPDATE_AUTH" ]] && echo "APP_UPDATE_AUTH=${APP_UPDATE_AUTH}" >> .env
 
-      - name: Decode release keystore (if configured)
-        id: signing
+      - name: Ensure consistent debug.keystore
         shell: bash
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [[ -n "$KEYSTORE_BASE64" && -n "$STORE_PASSWORD" && -n "$KEY_PASSWORD" ]]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
-            echo "KEYSTORE_PATH=${GITHUB_WORKSPACE}/my-upload-key.jks" >> "$GITHUB_ENV"
-            echo "has_release_key=true" >> "$GITHUB_OUTPUT"
+          if [[ ! -f debug.keystore && -f debug.keystore.base64 ]]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+            echo "Restored debug.keystore from debug.keystore.base64"
+          elif [[ ! -f debug.keystore ]]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "Generated new debug.keystore"
           else
-            echo "has_release_key=false" >> "$GITHUB_OUTPUT"
+            echo "Using existing debug.keystore"
           fi
 
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Build APK
+      - name: Build universal Debug APK
         shell: bash
-        env:
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           VER_CODE="${{ steps.version.outputs.code }}"
           VER_NAME="${{ steps.version.outputs.name }}"
-          if [[ "${{ steps.signing.outputs.has_release_key }}" == "true" ]]; then
-            ./gradlew :app:assembleRelease -PappVersionCode="$VER_CODE" -PappVersionName="$VER_NAME" --no-daemon
-            APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          else
-            ./gradlew :app:assembleDebug -PappVersionCode="$VER_CODE" -PappVersionName="$VER_NAME" --no-daemon
-            APK_SRC=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          ./gradlew assembleDebug \
+            -PappVersionCode="$VER_CODE" \
+            -PappVersionName="$VER_NAME" \
+            --no-configuration-cache \
+            --no-daemon
+          APK_SRC=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          if [[ -z "$APK_SRC" || ! -f "$APK_SRC" ]]; then
+            echo "::error::No debug APK produced!"
+            exit 1
           fi
-          OUT_NAME="AKCA-CAR-v${{ steps.version.outputs.name }}.apk"
+          OUT_NAME="AKCA-CAR-v${VER_NAME}-debug.apk"
           mkdir -p dist
           cp "$APK_SRC" "dist/${OUT_NAME}"
           SHA256=$(sha256sum "dist/${OUT_NAME}" | awk '{print $1}')
           echo "APK_FILE=dist/${OUT_NAME}" >> "$GITHUB_ENV"
           echo "APK_NAME=${OUT_NAME}" >> "$GITHUB_ENV"
           echo "APK_SHA256=${SHA256}" >> "$GITHUB_ENV"
+          echo "Built: dist/${OUT_NAME} (sha256=${SHA256})"
 
-      - name: Generate update.json manifest
-        shell: bash
-        env:
-          NOTES: ${{ github.event.inputs.release_notes }}
-          MANDATORY: ${{ github.event.inputs.mandatory }}
-          PUBLIC_APK_BASE_URL: ${{ secrets.PUBLIC_APK_BASE_URL }}
-        run: |
-          python3 - <<'PY'
-          import json, os
-          ver_name = "${{ steps.version.outputs.name }}"
-          ver_code = int("${{ steps.version.outputs.code }}")
-          apk_name = os.environ["APK_NAME"]
-          sha256 = os.environ["APK_SHA256"]
-          notes = os.environ.get("NOTES") or "Performans iyileştirmeleri ve hata düzeltmeleri."
-          mandatory = os.environ.get("MANDATORY", "false").lower() == "true"
-          base_url = os.environ.get("PUBLIC_APK_BASE_URL", "").rstrip("/")
-          apk_url = f"{base_url}/{apk_name}" if base_url else ""
-          payload = {
-              "versionCode": ver_code,
-              "versionName": ver_name,
-              "apkAssetName": apk_name,
-              "apkUrl": apk_url,
-              "sha256": sha256,
-              "notes": notes,
-              "mandatory": mandatory
-          }
-          with open("dist/update.json", "w", encoding="utf-8") as f:
-              json.dump(payload, f, ensure_ascii=False, indent=2)
-          PY
-
-      - name: Upload APK & manifest artifact
+      - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AKCA-CAR-v${{ steps.version.outputs.name }}
-          path: |
-            dist/${{ env.APK_NAME }}
-            dist/update.json
+          name: AKCA-CAR-Debug-APK
+          path: dist/${{ env.APK_NAME }}
+          if-no-files-found: error
           retention-days: 30
-
-      - name: Publish Release (on version tags)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          name: AKCA CAR v${{ steps.version.outputs.name }}
-          body: ${{ github.event.inputs.release_notes || 'AKCA CAR yeni sürüm paketi.' }}
-          draft: false
-          prerelease: false
-          files: |
-            dist/${{ env.APK_NAME }}
-            dist/update.json

@@ -129,7 +129,11 @@ class AppSelfUpdater(private val context: Context) {
                 return@withContext AppDownloadResult.Failed("İndirme bağlantısına ulaşılamadı")
             }
 
-            val totalBytes = conn.contentLengthLong
+            val totalBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                conn.contentLengthLong
+            } else {
+                conn.contentLength.toLong()
+            }
             var downloaded = 0L
             var lastReported = -1
             val digest = MessageDigest.getInstance("SHA-256")
