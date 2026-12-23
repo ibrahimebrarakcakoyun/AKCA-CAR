@@ -60,17 +60,12 @@ class AppSelfUpdater(private val context: Context) {
 
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 8000
-                readTimeout = 8000
-                instanceFollowRedirects = true
-                setRequestProperty("Accept", "application/json")
-                val token = authToken()
-                if (token.isNotEmpty()) {
-                    setRequestProperty("Authorization", "Bearer $token")
-                }
-            }
+            conn = openHttpsWithRedirects(
+                initialUrl = endpoint,
+                acceptHeader = "application/json",
+                connectTimeoutMs = 8000,
+                readTimeoutMs = 8000
+            ) ?: return@withContext AppUpdateCheckResult.Failed("Güvenli yönlendirme doğrulanamadı")
 
             if (conn.responseCode !in 200..299) {
                 return@withContext AppUpdateCheckResult.Failed("Sunucu bağlantısına şu an ulaşılamıyor")
@@ -113,17 +108,12 @@ class AppSelfUpdater(private val context: Context) {
 
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(info.apkUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 10000
-                readTimeout = 30000
-                instanceFollowRedirects = true
-                setRequestProperty("Accept", "application/octet-stream")
-                val token = authToken()
-                if (token.isNotEmpty()) {
-                    setRequestProperty("Authorization", "Bearer $token")
-                }
-            }
+            conn = openHttpsWithRedirects(
+                initialUrl = info.apkUrl,
+                acceptHeader = "application/octet-stream",
+                connectTimeoutMs = 10000,
+                readTimeoutMs = 30000
+            ) ?: return@withContext AppDownloadResult.Failed("Güvenli indirme yönlendirmesi doğrulanamadı")
 
             if (conn.responseCode !in 200..299) {
                 return@withContext AppDownloadResult.Failed("İndirme bağlantısına ulaşılamadı")
@@ -307,6 +297,46 @@ class AppSelfUpdater(private val context: Context) {
             notes = json.optString("body", "Yeni sürüm hazır.").take(500),
             mandatory = false
         )
+    }
+
+    private fun openHttpsWithRedirects(
+        initialUrl: String,
+        acceptHeader: String,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+        maxRedirects: Int = 5
+    ): HttpURLConnection? {
+        var currentUrl = URL(initialUrl)
+        if (!currentUrl.protocol.equals("https", ignoreCase = true)) return null
+        val initialHost = currentUrl.host
+        val token = authToken()
+
+        repeat(maxRedirects + 1) {
+            val conn = (currentUrl.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                instanceFollowRedirects = false
+                setRequestProperty("Accept", acceptHeader)
+                setRequestProperty("User-Agent", "AKCA-CAR/${BuildConfig.VERSION_NAME}")
+                // Only forward bearer auth to the original host; release CDNs reject foreign auth headers
+                if (token.isNotEmpty() && currentUrl.host.equals(initialHost, ignoreCase = true)) {
+                    setRequestProperty("Authorization", "Bearer $token")
+                }
+            }
+            val code = conn.responseCode
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val location = conn.getHeaderField("Location")?.trim()
+                conn.disconnect()
+                if (location.isNullOrEmpty()) return null
+                val nextUrl = URL(currentUrl, location)
+                if (!nextUrl.protocol.equals("https", ignoreCase = true)) return null
+                currentUrl = nextUrl
+            } else {
+                return conn
+            }
+        }
+        return null
     }
 
     private fun isVersionNewer(remote: String, local: String): Boolean {

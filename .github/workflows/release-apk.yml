@@ -67,6 +67,8 @@ jobs:
           fi
           if [ -n "$APP_UPDATE_URL" ]; then
             echo "APP_UPDATE_URL=${APP_UPDATE_URL}" >> .env
+          else
+            echo "APP_UPDATE_URL=https://github.com/${{ github.repository }}/releases/latest/download/update.json" >> .env
           fi
           if [ -n "$APP_UPDATE_AUTH" ]; then
             echo "APP_UPDATE_AUTH=${APP_UPDATE_AUTH}" >> .env
@@ -128,3 +130,49 @@ jobs:
           path: dist/${{ env.APK_NAME }}
           if-no-files-found: error
           retention-days: 30
+
+      - name: Generate update.json manifest
+        shell: bash
+        env:
+          VER_CODE: ${{ steps.version.outputs.code }}
+          VER_NAME: ${{ steps.version.outputs.name }}
+          REPO: ${{ github.repository }}
+        run: |
+          TAG_NAME="v${VER_NAME}"
+          APK_URL="https://github.com/${REPO}/releases/download/${TAG_NAME}/${APK_NAME}"
+          python3 - "$APK_URL" <<'PY'
+          import json, os, sys
+          manifest = {
+              "versionCode": int(os.environ["VER_CODE"]),
+              "versionName": os.environ["VER_NAME"],
+              "apkAssetName": os.environ["APK_NAME"],
+              "apkUrl": sys.argv[1],
+              "sha256": os.environ["APK_SHA256"],
+              "notes": f"AKCA CAR v{os.environ['VER_NAME']} sürümü hazır.",
+              "mandatory": False,
+          }
+          with open("dist/update.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+          PY
+          cat dist/update.json
+
+      - name: Publish latest Release and update feed
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER_CODE: ${{ steps.version.outputs.code }}
+          VER_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          TAG_NAME="v${VER_NAME}"
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" "dist/${APK_NAME}" "dist/update.json" --clobber
+            gh release edit "$TAG_NAME" --latest
+          else
+            gh release create "$TAG_NAME" "dist/${APK_NAME}" "dist/update.json" \
+              --title "AKCA CAR v${VER_NAME}" \
+              --notes "Otomatik sürüm: v${VER_NAME} (versionCode=${VER_CODE})" \
+              --latest
+          fi
+          echo "::notice::Release ${TAG_NAME} ve update.json yayınlandı."
+
