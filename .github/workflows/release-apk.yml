@@ -59,10 +59,19 @@ jobs:
           APP_UPDATE_AUTH: ${{ secrets.APP_UPDATE_AUTH }}
         run: |
           : > .env
-          [[ -n "$CONTENT_MANIFEST_URL" ]] && echo "CONTENT_MANIFEST_URL=${CONTENT_MANIFEST_URL}" >> .env
-          [[ -n "$CONTENT_MANIFEST_AUTH" ]] && echo "CONTENT_MANIFEST_AUTH=${CONTENT_MANIFEST_AUTH}" >> .env
-          [[ -n "$APP_UPDATE_URL" ]] && echo "APP_UPDATE_URL=${APP_UPDATE_URL}" >> .env
-          [[ -n "$APP_UPDATE_AUTH" ]] && echo "APP_UPDATE_AUTH=${APP_UPDATE_AUTH}" >> .env
+          if [ -n "$CONTENT_MANIFEST_URL" ]; then
+            echo "CONTENT_MANIFEST_URL=${CONTENT_MANIFEST_URL}" >> .env
+          fi
+          if [ -n "$CONTENT_MANIFEST_AUTH" ]; then
+            echo "CONTENT_MANIFEST_AUTH=${CONTENT_MANIFEST_AUTH}" >> .env
+          fi
+          if [ -n "$APP_UPDATE_URL" ]; then
+            echo "APP_UPDATE_URL=${APP_UPDATE_URL}" >> .env
+          fi
+          if [ -n "$APP_UPDATE_AUTH" ]; then
+            echo "APP_UPDATE_AUTH=${APP_UPDATE_AUTH}" >> .env
+          fi
+          exit 0
 
       - name: Ensure consistent debug.keystore
         shell: bash
