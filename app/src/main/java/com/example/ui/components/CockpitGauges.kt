@@ -503,6 +503,7 @@ fun MediaControlWidget(
     isPlaying: Boolean,
     volumeFraction: Float,
     trackTitle: String? = null,
+    defaultMusicAppLabel: String = "",
     onOpenFullPlayer: (() -> Unit)? = null,
     onPlayPause: () -> Unit,
     onPrev: () -> Unit,
@@ -554,7 +555,7 @@ fun MediaControlWidget(
                     )
                     Column {
                         Text(
-                            text = trackTitle ?: "Medya Kontrolü",
+                            text = trackTitle ?: defaultMusicAppLabel.ifBlank { "Medya Kontrolü" },
                             style = MaterialTheme.typography.titleSmall,
                             color = tokens.onSurface,
                             maxLines = 1,
@@ -564,6 +565,8 @@ fun MediaControlWidget(
                             text = when {
                                 trackTitle != null && isPlaying -> "Tema içi oynatıcı • Çalıyor"
                                 trackTitle != null -> "Tema içi oynatıcı • Duraklatıldı"
+                                defaultMusicAppLabel.isNotBlank() && isPlaying -> "$defaultMusicAppLabel • Çalıyor"
+                                defaultMusicAppLabel.isNotBlank() -> "$defaultMusicAppLabel • Kontrol hazır"
                                 isPlaying -> "Çalma aktif • Açmak için dokun"
                                 else -> "Tema içi kontrol • Dokun ve aç"
                             },

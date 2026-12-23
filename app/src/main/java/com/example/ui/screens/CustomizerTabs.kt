@@ -960,6 +960,8 @@ fun SystemAndSensorsTab(
     onInstallAppUpdate: () -> Unit,
     onRequestDefaultLauncher: () -> Unit,
     onPreviewBootSplash: () -> Unit,
+    onPreviewScreensaver: () -> Unit,
+    onNotify: (String) -> Unit,
     onResetAll: () -> Unit
 ) {
     val cfg = uiState.config
@@ -969,6 +971,18 @@ fun SystemAndSensorsTab(
         config = cfg,
         onMutate = onMutate,
         onPreviewBootSplash = onPreviewBootSplash
+    )
+
+    ScreensaverSettingsCard(
+        config = cfg,
+        onMutate = onMutate,
+        onPreviewScreensaver = onPreviewScreensaver
+    )
+
+    DefaultMusicAppCard(
+        config = cfg,
+        onMutate = onMutate,
+        onNotify = onNotify
     )
 
     CockpitCard(modifier = Modifier.fillMaxWidth()) {

@@ -3,6 +3,7 @@ package com.example.system
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.role.RoleManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -146,7 +147,7 @@ class GpsSpeedTracker(private val context: Context) {
     }
 }
 
-class MediaControllerHelper(context: Context) {
+class MediaControllerHelper(private val context: Context) {
     private val audioManager =
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
@@ -178,7 +179,11 @@ class MediaControllerHelper(context: Context) {
 
     fun isMusicActive(): Boolean = audioManager?.isMusicActive == true
 
-    fun sendMediaKey(keyCode: Int) {
+    fun sendMediaKey(keyCode: Int, targetPackage: String = "") {
+        val pkg = targetPackage.trim()
+        if (pkg.isNotEmpty() && sendTargetedMediaButton(pkg, keyCode)) {
+            return
+        }
         val am = audioManager ?: return
         runCatching {
             val down = KeyEvent(KeyEvent.ACTION_DOWN, keyCode)
@@ -186,6 +191,44 @@ class MediaControllerHelper(context: Context) {
             am.dispatchMediaKeyEvent(down)
             am.dispatchMediaKeyEvent(up)
         }
+    }
+
+    private fun sendTargetedMediaButton(targetPackage: String, keyCode: Int): Boolean {
+        val pm = context.packageManager
+        val probe = Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(targetPackage)
+        val receivers = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryBroadcastReceivers(probe, PackageManager.ResolveInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryBroadcastReceivers(probe, 0)
+            }
+        }.getOrDefault(emptyList())
+
+        val targetComponent = receivers.firstOrNull()?.activityInfo?.let {
+            ComponentName(it.packageName, it.name)
+        } ?: return false
+
+        val eventTime = android.os.SystemClock.uptimeMillis()
+        val sentDown = runCatching {
+            val downIntent = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
+                component = targetComponent
+                putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(eventTime, eventTime, KeyEvent.ACTION_DOWN, keyCode, 0))
+            }
+            context.sendBroadcast(downIntent)
+            true
+        }.getOrDefault(false)
+
+        val sentUp = runCatching {
+            val upIntent = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
+                component = targetComponent
+                putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(eventTime, eventTime + 20L, KeyEvent.ACTION_UP, keyCode, 0))
+            }
+            context.sendBroadcast(upIntent)
+            true
+        }.getOrDefault(false)
+
+        return sentDown && sentUp
     }
 }
 

@@ -69,6 +69,7 @@ data class CockpitUiState(
     val isDefaultLauncher: Boolean = true,
     val showDefaultLauncherPrompt: Boolean = false,
     val showBootSplash: Boolean = false,
+    val showScreensaver: Boolean = false,
     val snackbarMessage: String? = null
 ) {
     val allPresets: List<ThemePreset>
@@ -647,7 +648,8 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             val nowPlaying = localPlayer.togglePlayPause()
             _uiState.update { it.copy(isMediaPlaying = nowPlaying) }
         } else {
-            mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            val targetPkg = _uiState.value.config.defaultMusicAppPackage
+            mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, targetPkg)
             _uiState.update { it.copy(isMediaPlaying = !it.isMediaPlaying) }
         }
     }
@@ -659,7 +661,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             val nextIdx = (cur + 1) % list.size
             selectTrackAt(nextIdx)
         } else {
-            mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+            mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, _uiState.value.config.defaultMusicAppPackage)
         }
     }
 
@@ -674,7 +676,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             val prevIdx = if (cur - 1 < 0) list.lastIndex else cur - 1
             selectTrackAt(prevIdx)
         } else {
-            mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS, _uiState.value.config.defaultMusicAppPackage)
         }
     }
 
@@ -819,7 +821,17 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun previewBootSplash() {
-        _uiState.update { it.copy(showBootSplash = true) }
+        _uiState.update { it.copy(showBootSplash = true, showScreensaver = false) }
+    }
+
+    fun showScreensaverNow() {
+        _uiState.update {
+            if (it.showBootSplash) it else it.copy(showScreensaver = true)
+        }
+    }
+
+    fun dismissScreensaver() {
+        _uiState.update { it.copy(showScreensaver = false) }
     }
 
     fun refreshDefaultLauncherStatus(showFeedback: Boolean = false) {

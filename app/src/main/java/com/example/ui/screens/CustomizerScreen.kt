@@ -115,6 +115,7 @@ fun CustomizerScreen(
     onInstallAppUpdate: () -> Unit,
     onRequestDefaultLauncher: () -> Unit,
     onPreviewBootSplash: () -> Unit,
+    onPreviewScreensaver: () -> Unit,
     onResetAll: () -> Unit
 ) {
     val tokens = LocalCockpitTokens.current
@@ -186,6 +187,8 @@ fun CustomizerScreen(
                 onInstallAppUpdate = onInstallAppUpdate,
                 onRequestDefaultLauncher = onRequestDefaultLauncher,
                 onPreviewBootSplash = onPreviewBootSplash,
+                onPreviewScreensaver = onPreviewScreensaver,
+                onNotify = onNotify,
                 onResetAll = onResetAll
             )
         }

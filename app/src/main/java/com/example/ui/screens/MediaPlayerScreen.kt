@@ -56,6 +56,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,7 +72,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.CockpitConfig
 import com.example.system.LocalTrack
+import com.example.system.launchAppByPackage
 import com.example.ui.components.CockpitCard
 import com.example.ui.theme.LocalCockpitTokens
 import com.example.viewmodel.CockpitUiState
@@ -87,10 +92,13 @@ fun MediaPlayerScreen(
     onPrev: () -> Unit,
     onNext: () -> Unit,
     onSeek: (Int) -> Unit,
-    onVolumeSlider: (Float) -> Unit
+    onVolumeSlider: (Float) -> Unit,
+    onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit = {},
+    onNotify: (String) -> Unit = {}
 ) {
     val tokens = LocalCockpitTokens.current
     val context = LocalContext.current
+    var showMusicPicker by remember { mutableStateOf(false) }
 
     val audioPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -156,6 +164,63 @@ fun MediaPlayerScreen(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Müzik Seç")
             }
+        }
+
+        // Default music app target selector strip
+        val targetLabel = uiState.config.defaultMusicAppLabel.ifBlank { "Otomatik (Aktif Medya)" }
+        val hasTargetPkg = uiState.config.defaultMusicAppPackage.isNotBlank()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            androidx.compose.material3.Surface(
+                onClick = { showMusicPicker = true },
+                shape = RoundedCornerShape(50),
+                color = tokens.primary.copy(alpha = 0.14f),
+                border = androidx.compose.foundation.BorderStroke(0.75.dp, tokens.primary.copy(alpha = 0.35f)),
+                modifier = Modifier.weight(1f).testTag("media_pick_default_app_chip")
+            ) {
+                Text(
+                    text = "Kontrol Hedefi: $targetLabel • Değiştir",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = tokens.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                )
+            }
+            if (hasTargetPkg) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = {
+                        if (!launchAppByPackage(context, uiState.config.defaultMusicAppPackage)) {
+                            onNotify("$targetLabel açılamadı")
+                        }
+                    },
+                    modifier = Modifier.testTag("media_open_default_app_btn")
+                ) {
+                    Text("Aç")
+                }
+            }
+        }
+
+        if (showMusicPicker) {
+            MusicAppPickerDialog(
+                selectedPackage = uiState.config.defaultMusicAppPackage,
+                onDismiss = { showMusicPicker = false },
+                onSelect = { pkg, label ->
+                    onMutate {
+                        it.copy(
+                            defaultMusicAppPackage = pkg,
+                            defaultMusicAppLabel = label
+                        )
+                    }
+                    onNotify(if (pkg.isBlank()) "Medya kontrolü: Otomatik" else "Varsayılan müzik uygulaması: $label")
+                    showMusicPicker = false
+                }
+            )
         }
 
         BoxWithConstraints(

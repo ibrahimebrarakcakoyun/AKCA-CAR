@@ -2,6 +2,7 @@ package com.example
 
 import android.Manifest
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -37,27 +38,52 @@ import com.example.ui.screens.MediaPlayerScreen
 import com.example.ui.screens.NavCompassScreen
 import com.example.ui.screens.PhoneDialerScreen
 import com.example.ui.screens.QuickMessagesScreen
+import com.example.ui.screens.ScreensaverOverlay
 import com.example.ui.screens.ThemesGalleryScreen
 import com.example.system.DefaultLauncherHelper
 import com.example.ui.theme.AkcaCarTheme
 import com.example.viewmodel.CockpitViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: CockpitViewModel by viewModels()
+    private val lastInteractionElapsedMs = MutableStateFlow(SystemClock.elapsedRealtime())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        lastInteractionElapsedMs.value = SystemClock.elapsedRealtime()
         setContent {
-            AkcaCarRoot(viewModel = viewModel)
+            AkcaCarRoot(
+                viewModel = viewModel,
+                lastInteractionFlow = lastInteractionElapsedMs,
+                onRecordInteraction = { lastInteractionElapsedMs.value = SystemClock.elapsedRealtime() }
+            )
         }
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        lastInteractionElapsedMs.value = SystemClock.elapsedRealtime()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        lastInteractionElapsedMs.value = SystemClock.elapsedRealtime()
     }
 }
 
 @Composable
-private fun AkcaCarRoot(viewModel: CockpitViewModel) {
+private fun AkcaCarRoot(
+    viewModel: CockpitViewModel,
+    lastInteractionFlow: StateFlow<Long>,
+    onRecordInteraction: () -> Unit
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val lastInteractionMs by lastInteractionFlow.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
@@ -99,7 +125,44 @@ private fun AkcaCarRoot(viewModel: CockpitViewModel) {
         viewModel.consumeSnackbar()
     }
 
-    BackHandler(enabled = uiState.currentScreen != AppScreen.DASHBOARD || uiState.isEditMode) {
+    LaunchedEffect(
+        uiState.config.screensaverEnabled,
+        uiState.config.screensaverTimeoutSec,
+        uiState.showScreensaver,
+        uiState.showBootSplash,
+        uiState.isEditMode,
+        uiState.availableAppUpdate,
+        uiState.showDefaultLauncherPrompt,
+        lastInteractionMs
+    ) {
+        if (
+            !uiState.config.screensaverEnabled ||
+            uiState.showScreensaver ||
+            uiState.showBootSplash ||
+            uiState.isEditMode ||
+            uiState.availableAppUpdate != null ||
+            uiState.showDefaultLauncherPrompt
+        ) {
+            return@LaunchedEffect
+        }
+        val timeoutMs = uiState.config.screensaverTimeoutSec.coerceIn(15, 900) * 1000L
+        while (true) {
+            val elapsed = SystemClock.elapsedRealtime() - lastInteractionFlow.value
+            val remaining = timeoutMs - elapsed
+            if (remaining <= 0L) {
+                viewModel.showScreensaverNow()
+                break
+            }
+            delay(remaining.coerceAtMost(2000L))
+        }
+    }
+
+    BackHandler(enabled = uiState.showScreensaver) {
+        onRecordInteraction()
+        viewModel.dismissScreensaver()
+    }
+
+    BackHandler(enabled = !uiState.showScreensaver && (uiState.currentScreen != AppScreen.DASHBOARD || uiState.isEditMode)) {
         viewModel.navigateBack()
     }
 
@@ -179,7 +242,9 @@ private fun AkcaCarRoot(viewModel: CockpitViewModel) {
                         onPrev = viewModel::previousTrack,
                         onNext = viewModel::nextTrack,
                         onSeek = viewModel::seekMediaTo,
-                        onVolumeSlider = viewModel::setVolumeFraction
+                        onVolumeSlider = viewModel::setVolumeFraction,
+                        onMutate = viewModel::mutateConfig,
+                        onNotify = viewModel::showMessage
                     )
 
                     AppScreen.PHONE -> PhoneDialerScreen(
@@ -247,6 +312,10 @@ private fun AkcaCarRoot(viewModel: CockpitViewModel) {
                         },
                         onRequestDefaultLauncher = requestDefaultLauncher,
                         onPreviewBootSplash = viewModel::previewBootSplash,
+                        onPreviewScreensaver = {
+                            onRecordInteraction()
+                            viewModel.showScreensaverNow()
+                        },
                         onResetAll = viewModel::resetConfig
                     )
 
@@ -277,7 +346,7 @@ private fun AkcaCarRoot(viewModel: CockpitViewModel) {
                     .padding(bottom = 84.dp)
             )
 
-            if (!uiState.showBootSplash) uiState.availableAppUpdate?.let { updateInfo ->
+            if (!uiState.showBootSplash && !uiState.showScreensaver) uiState.availableAppUpdate?.let { updateInfo ->
                 val busy = uiState.isDownloadingAppUpdate || uiState.isInstallingAppUpdate
                 androidx.compose.material3.AlertDialog(
                     onDismissRequest = {
@@ -328,7 +397,7 @@ private fun AkcaCarRoot(viewModel: CockpitViewModel) {
                 )
             }
 
-            if (!uiState.showBootSplash && uiState.showDefaultLauncherPrompt && uiState.availableAppUpdate == null) {
+            if (!uiState.showBootSplash && !uiState.showScreensaver && uiState.showDefaultLauncherPrompt && uiState.availableAppUpdate == null) {
                 androidx.compose.material3.AlertDialog(
                     onDismissRequest = viewModel::dismissDefaultLauncherPrompt,
                     title = {
@@ -358,6 +427,22 @@ private fun AkcaCarRoot(viewModel: CockpitViewModel) {
             }
 
             androidx.compose.animation.AnimatedVisibility(
+                visible = uiState.showScreensaver && !uiState.showBootSplash,
+                enter = androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.fadeOut()
+            ) {
+                ScreensaverOverlay(
+                    config = uiState.config,
+                    gpsTelemetry = uiState.gpsTelemetry,
+                    currentTimeMillis = uiState.currentTimeMillis,
+                    onWake = {
+                        onRecordInteraction()
+                        viewModel.dismissScreensaver()
+                    }
+                )
+            }
+
+            androidx.compose.animation.AnimatedVisibility(
                 visible = uiState.showBootSplash,
                 enter = androidx.compose.animation.fadeIn(),
                 exit = androidx.compose.animation.fadeOut()
@@ -365,7 +450,10 @@ private fun AkcaCarRoot(viewModel: CockpitViewModel) {
                 BootSplashScreen(
                     config = uiState.config,
                     currentTimeMillis = uiState.currentTimeMillis,
-                    onFinished = viewModel::dismissBootSplash
+                    onFinished = {
+                        onRecordInteraction()
+                        viewModel.dismissBootSplash()
+                    }
                 )
             }
         }

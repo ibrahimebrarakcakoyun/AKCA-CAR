@@ -80,3 +80,69 @@ fun launchInstalledApp(context: Context, app: InstalledAppInfo): Boolean {
     } ?: return false
     return runCatching { context.startActivity(fallback) }.isSuccess
 }
+
+data class MusicAppOption(
+    val label: String,
+    val packageName: String,
+    val iconBitmap: ImageBitmap?,
+    val isDetectedMusicApp: Boolean
+)
+
+private val knownMusicKeywords = listOf(
+    "music", "spotify", "youtube", "ytmusic", "deezer", "soundcloud",
+    "fizy", "muud", "poweramp", "vlc", "aimp", "tunein", "radio",
+    "tidal", "apple", "audio", "podcast", "player", "media", "musicolet",
+    "pulsar", "foobar", "blackplayer", "napster", "audiomack", "shazam"
+)
+
+suspend fun loadInstalledMusicApps(context: Context): List<MusicAppOption> = withContext(Dispatchers.IO) {
+    val pm = context.packageManager
+    val selfPackage = context.packageName
+    val mediaIntent = Intent(Intent.ACTION_MEDIA_BUTTON)
+    val mediaReceivers = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryBroadcastReceivers(mediaIntent, PackageManager.ResolveInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryBroadcastReceivers(mediaIntent, 0)
+        }
+    }.getOrDefault(emptyList())
+        .mapNotNull { it.activityInfo?.packageName }
+        .toSet()
+
+    val launcherApps = loadInstalledApps(context)
+    val turkishCollator = Collator.getInstance(Locale.forLanguageTag("tr-TR")).apply {
+        strength = Collator.PRIMARY
+    }
+
+    val seenPackages = HashSet<String>()
+    launcherApps
+        .filter { it.packageName != selfPackage && seenPackages.add(it.packageName) }
+        .map { app ->
+            val lowerPkg = app.packageName.lowercase(Locale.ROOT)
+            val lowerLabel = app.label.lowercase(Locale.ROOT)
+            val isMusic = app.packageName in mediaReceivers ||
+                knownMusicKeywords.any { lowerPkg.contains(it) || lowerLabel.contains(it) }
+            MusicAppOption(
+                label = app.label,
+                packageName = app.packageName,
+                iconBitmap = app.iconBitmap,
+                isDetectedMusicApp = isMusic
+            )
+        }
+        .sortedWith { a, b ->
+            when {
+                a.isDetectedMusicApp && !b.isDetectedMusicApp -> -1
+                !a.isDetectedMusicApp && b.isDetectedMusicApp -> 1
+                else -> turkishCollator.compare(a.label, b.label)
+            }
+        }
+}
+
+fun launchAppByPackage(context: Context, packageName: String): Boolean {
+    if (packageName.isBlank()) return false
+    val intent = context.packageManager.getLaunchIntentForPackage(packageName)?.apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    } ?: return false
+    return runCatching { context.startActivity(intent) }.isSuccess
+}

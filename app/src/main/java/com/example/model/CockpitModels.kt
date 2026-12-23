@@ -20,6 +20,13 @@ enum class BootSplashStyle(val label: String) {
     MINIMAL("Minimal")
 }
 
+enum class ScreensaverStyle(val label: String) {
+    CLOCK_LOGO("Saat & Logo"),
+    BIG_CLOCK("Büyük Saat"),
+    SPEED_CLOCK("Hız & Saat"),
+    LOGO_ONLY("Sadece Logo")
+}
+
 enum class AppScreen {
     DASHBOARD,
     NAV,
@@ -464,6 +471,16 @@ data class CockpitConfig(
     val bootSplashSubtitle: String = "İyi yolculuklar, güvenli sürüşler.",
     val bootSplashStyle: BootSplashStyle = BootSplashStyle.CINEMATIC,
     val bootSplashShowClock: Boolean = true,
+    val screensaverEnabled: Boolean = true,
+    val screensaverTimeoutSec: Int = 120,
+    val screensaverStyle: ScreensaverStyle = ScreensaverStyle.CLOCK_LOGO,
+    val screensaverDimLevel: Float = 0.25f,
+    val screensaverShowLogo: Boolean = true,
+    val screensaverShowDate: Boolean = true,
+    val screensaverShowSeconds: Boolean = false,
+    val screensaverBurnInShift: Boolean = true,
+    val defaultMusicAppPackage: String = "",
+    val defaultMusicAppLabel: String = "",
     val nightDimmer: Float = 0f,
     val gpsSpeedEnabled: Boolean = false,
     val previewSpeedMode: Boolean = false,
@@ -558,6 +575,16 @@ data class CockpitConfig(
         put("bootSplashSubtitle", bootSplashSubtitle)
         put("bootSplashStyle", bootSplashStyle.name)
         put("bootSplashShowClock", bootSplashShowClock)
+        put("screensaverEnabled", screensaverEnabled)
+        put("screensaverTimeoutSec", screensaverTimeoutSec)
+        put("screensaverStyle", screensaverStyle.name)
+        put("screensaverDimLevel", screensaverDimLevel.toDouble())
+        put("screensaverShowLogo", screensaverShowLogo)
+        put("screensaverShowDate", screensaverShowDate)
+        put("screensaverShowSeconds", screensaverShowSeconds)
+        put("screensaverBurnInShift", screensaverBurnInShift)
+        put("defaultMusicAppPackage", defaultMusicAppPackage)
+        put("defaultMusicAppLabel", defaultMusicAppLabel)
         put("nightDimmer", nightDimmer.toDouble())
         put("gpsSpeedEnabled", gpsSpeedEnabled)
         put("previewSpeedMode", previewSpeedMode)
@@ -667,6 +694,16 @@ data class CockpitConfig(
                 bootSplashSubtitle = json.optString("bootSplashSubtitle", base.bootSplashSubtitle).take(90),
                 bootSplashStyle = readEnum("bootSplashStyle", BootSplashStyle.entries.toTypedArray(), base.bootSplashStyle),
                 bootSplashShowClock = json.optBoolean("bootSplashShowClock", base.bootSplashShowClock),
+                screensaverEnabled = json.optBoolean("screensaverEnabled", base.screensaverEnabled),
+                screensaverTimeoutSec = json.optInt("screensaverTimeoutSec", base.screensaverTimeoutSec).coerceIn(15, 900),
+                screensaverStyle = readEnum("screensaverStyle", ScreensaverStyle.entries.toTypedArray(), base.screensaverStyle),
+                screensaverDimLevel = json.optDouble("screensaverDimLevel", base.screensaverDimLevel.toDouble()).toFloat().coerceIn(0f, 0.75f),
+                screensaverShowLogo = json.optBoolean("screensaverShowLogo", base.screensaverShowLogo),
+                screensaverShowDate = json.optBoolean("screensaverShowDate", base.screensaverShowDate),
+                screensaverShowSeconds = json.optBoolean("screensaverShowSeconds", base.screensaverShowSeconds),
+                screensaverBurnInShift = json.optBoolean("screensaverBurnInShift", base.screensaverBurnInShift),
+                defaultMusicAppPackage = json.optString("defaultMusicAppPackage", base.defaultMusicAppPackage),
+                defaultMusicAppLabel = json.optString("defaultMusicAppLabel", base.defaultMusicAppLabel).take(40),
                 nightDimmer = json.optDouble("nightDimmer", base.nightDimmer.toDouble()).toFloat().coerceIn(0f, 0.7f),
                 gpsSpeedEnabled = json.optBoolean("gpsSpeedEnabled", base.gpsSpeedEnabled),
                 previewSpeedMode = json.optBoolean("previewSpeedMode", base.previewSpeedMode),
