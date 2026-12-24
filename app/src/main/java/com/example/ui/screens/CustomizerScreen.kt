@@ -35,6 +35,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RestartAlt
@@ -80,10 +82,40 @@ private fun iconForCustomizeTab(tab: CustomizeTab): ImageVector = when (tab) {
     CustomizeTab.APPEARANCE -> Icons.Filled.ColorLens
     CustomizeTab.LAYOUT -> Icons.Filled.Dashboard
     CustomizeTab.GAUGES -> Icons.Filled.Speed
+    CustomizeTab.SPEED_SAFETY -> Icons.Filled.GpsFixed
+    CustomizeTab.VEHICLE_OBD -> Icons.Filled.DirectionsCar
+    CustomizeTab.MEDIA_NAV -> Icons.Filled.MusicNote
     CustomizeTab.WIDGETS -> Icons.Filled.Widgets
     CustomizeTab.SCREENS -> Icons.Filled.Bedtime
-    CustomizeTab.MEDIA_NAV -> Icons.Filled.MusicNote
     CustomizeTab.SYSTEM -> Icons.Filled.Settings
+}
+
+private val SETTINGS_GROUPS: List<Pair<String, List<CustomizeTab>>> = listOf(
+    "TASARIM & GÖRÜNÜM" to listOf(
+        CustomizeTab.TEMALAR,
+        CustomizeTab.APPEARANCE,
+        CustomizeTab.LAYOUT,
+        CustomizeTab.GAUGES
+    ),
+    "SÜRÜŞ & GÜVENLİK" to listOf(
+        CustomizeTab.SPEED_SAFETY,
+        CustomizeTab.VEHICLE_OBD
+    ),
+    "MEDYA & KISAYOLLAR" to listOf(
+        CustomizeTab.MEDIA_NAV,
+        CustomizeTab.WIDGETS
+    ),
+    "SİSTEM" to listOf(
+        CustomizeTab.SCREENS,
+        CustomizeTab.SYSTEM
+    )
+)
+
+private fun shortGroupLabel(groupTitle: String): String = when (groupTitle) {
+    "TASARIM & GÖRÜNÜM" -> "Tasarım"
+    "SÜRÜŞ & GÜVENLİK" -> "Sürüş"
+    "MEDYA & KISAYOLLAR" -> "Medya"
+    else -> "Sistem"
 }
 
 @Composable
@@ -202,16 +234,26 @@ fun CustomizerScreen(
                 onPreviewScreensaver = onPreviewScreensaver
             )
 
-            CustomizeTab.MEDIA_NAV -> MediaAndGpsTab(
+            CustomizeTab.SPEED_SAFETY -> SpeedAndSafetyTab(
                 uiState = uiState,
                 onRequestGps = onRequestGps,
                 onDisableGps = onDisableGps,
-                onVolumeSlider = onVolumeSlider,
+                onMutate = onMutate
+            )
+
+            CustomizeTab.VEHICLE_OBD -> VehicleObdTab(
+                uiState = uiState,
                 onMutate = onMutate,
-                onNotify = onNotify,
                 onConnectObd = onConnectObd,
                 onDisconnectObd = onDisconnectObd,
                 onListPairedObd = onListPairedObd
+            )
+
+            CustomizeTab.MEDIA_NAV -> MediaOnlyTab(
+                uiState = uiState,
+                onVolumeSlider = onVolumeSlider,
+                onMutate = onMutate,
+                onNotify = onNotify
             )
 
             CustomizeTab.SYSTEM -> SystemAndSensorsTab(
@@ -327,23 +369,7 @@ fun CustomizerScreen(
                         )
 
                         Spacer(modifier = Modifier.height(4.dp))
-                        val sidebarGroups = listOf(
-                            "GÖRÜNÜM & TASARIM" to listOf(
-                                CustomizeTab.TEMALAR,
-                                CustomizeTab.APPEARANCE,
-                                CustomizeTab.LAYOUT,
-                                CustomizeTab.GAUGES
-                            ),
-                            "ARAÇ & KULLANIM" to listOf(
-                                CustomizeTab.WIDGETS,
-                                CustomizeTab.SCREENS,
-                                CustomizeTab.MEDIA_NAV
-                            ),
-                            "SİSTEM" to listOf(
-                                CustomizeTab.SYSTEM
-                            )
-                        )
-                        sidebarGroups.forEach { (groupTitle, tabs) ->
+                        SETTINGS_GROUPS.forEach { (groupTitle, tabs) ->
                             Text(
                                 text = groupTitle,
                                 style = MaterialTheme.typography.labelSmall,
@@ -379,21 +405,61 @@ fun CustomizerScreen(
                     }
                 }
             } else {
-                // Portrait / Compact Layout: Mini preview + horizontal icon category cards
+                // Portrait / Compact Layout: 4 clean top groups + active group's sub-tabs
+                val activeGroup = SETTINGS_GROUPS.firstOrNull { uiState.customizeTab in it.second }
+                    ?: SETTINGS_GROUPS.first()
                 Column(modifier = Modifier.fillMaxSize()) {
+                    // Row 1: 4 main category groups (always fits on screen without scrolling!)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        SETTINGS_GROUPS.forEach { (groupTitle, tabs) ->
+                            val isActiveGroup = groupTitle == activeGroup.first
+                            Surface(
+                                onClick = {
+                                    if (!isActiveGroup) onSelectTab(tabs.first())
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isActiveGroup) tokens.primary else tokens.surface.copy(alpha = 0.72f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isActiveGroup) tokens.primary else tokens.muted.copy(alpha = 0.2f)
+                                ),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp)
+                                ) {
+                                    Text(
+                                        text = shortGroupLabel(groupTitle),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (isActiveGroup) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isActiveGroup) MaterialTheme.colorScheme.onPrimary else tokens.onSurface,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Row 2: Only the 2-4 sub-categories inside the selected group
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                            .padding(horizontal = 14.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        CustomizeTab.entries.forEach { tab ->
+                        activeGroup.second.forEach { tab ->
                             val selected = tab == uiState.customizeTab
                             Surface(
                                 onClick = { onSelectTab(tab) },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (selected) tokens.primary else tokens.surface.copy(alpha = 0.78f),
+                                shape = RoundedCornerShape(50),
+                                color = if (selected) tokens.primary.copy(alpha = 0.18f) else tokens.surface.copy(alpha = 0.56f),
                                 border = BorderStroke(
                                     1.dp,
                                     if (selected) tokens.primary else tokens.muted.copy(alpha = 0.22f)
@@ -401,20 +467,21 @@ fun CustomizerScreen(
                                 modifier = Modifier.testTag("tab_${tab.name.lowercase()}")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Icon(
                                         imageVector = iconForCustomizeTab(tab),
                                         contentDescription = null,
-                                        tint = if (selected) MaterialTheme.colorScheme.onPrimary else tokens.primary,
-                                        modifier = Modifier.size(18.dp)
+                                        tint = if (selected) tokens.primary else tokens.muted,
+                                        modifier = Modifier.size(17.dp)
                                     )
                                     Text(
                                         text = tab.label,
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else tokens.onSurface,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (selected) tokens.primary else tokens.onSurface,
                                         maxLines = 1
                                     )
                                 }

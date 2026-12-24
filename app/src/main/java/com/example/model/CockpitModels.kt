@@ -47,15 +47,17 @@ enum class AppScreen {
     APPS
 }
 
-enum class CustomizeTab(val label: String, val subtitle: String) {
-    TEMALAR("Temalar", "Hazır stil ve tema kodu"),
-    APPEARANCE("Renk & Zemin", "Renk, duvar kağıdı, efekt"),
-    LAYOUT("Ekran & Yerleşim", "Oto uyum, ölçek, dock konumu"),
-    GAUGES("Gösterge & Saat", "Kadran, birim, font, karşılama"),
-    WIDGETS("Widget & Kısayol", "Kartlar, kısayollar, dock öğeleri"),
-    SCREENS("Açılış & Bekleme", "Açılış ekranı ve ekran koruyucu"),
-    MEDIA_NAV("Müzik & GPS", "Müzik uygulaması, ses ve hız"),
-    SYSTEM("Sistem & Güncelleme", "Ana ekran, karartıcı, güncelleme")
+enum class CustomizeTab(val label: String, val subtitle: String, val groupTitle: String) {
+    TEMALAR("Temalar", "Tema aileleri ve kod paylaşımı", "TASARIM & GÖRÜNÜM"),
+    APPEARANCE("Renk & Zemin", "Renk, duvar kağıdı ve efekt", "TASARIM & GÖRÜNÜM"),
+    LAYOUT("Ekran & Yerleşim", "Oto uyum, ölçek ve dock konumu", "TASARIM & GÖRÜNÜM"),
+    GAUGES("Gösterge & Saat", "Kadran, birim, font ve karşılama", "TASARIM & GÖRÜNÜM"),
+    SPEED_SAFETY("Hız & Tabela", "GPS hızı, sapma, tabela ve uyarı", "SÜRÜŞ & GÜVENLİK"),
+    VEHICLE_OBD("Araç & OBD-II", "ELM327 Bluetooth ve test hızı", "SÜRÜŞ & GÜVENLİK"),
+    MEDIA_NAV("Müzik & Ses", "Varsayılan müzik ve ses düzeyi", "MEDYA & KISAYOLLAR"),
+    WIDGETS("Widget & Kısayol", "Kartlar, 4 sabit kısayol ve dock", "MEDYA & KISAYOLLAR"),
+    SCREENS("Açılış & Bekleme", "Açılış ekranı ve ekran koruyucu", "SİSTEM"),
+    SYSTEM("Sistem & Güncelleme", "Ana ekran, karartıcı ve sürüm", "SİSTEM")
 }
 
 enum class GaugeStyle(val label: String) {
@@ -96,6 +98,12 @@ enum class LayoutMode(val label: String, val description: String) {
 enum class SpeedUnit(val label: String, val factor: Float) {
     KMH("km/s", 3.6f),
     MPH("mph", 2.23694f)
+}
+
+enum class RoadContextMode(val label: String) {
+    AUTO("Otomatik"),
+    URBAN("Şehir İçi"),
+    HIGHWAY("Uzun Yol")
 }
 
 enum class WidgetId(val label: String, val subtitle: String) {
@@ -1057,6 +1065,8 @@ data class CockpitConfig(
     val speedLimitFallbackKmh: Int = 90,
     val speedLimitToleranceKmh: Int = 5,
     val speedLimitSoundAlert: Boolean = false,
+    val roadContextMode: RoadContextMode = RoadContextMode.AUTO,
+    val urbanDividedLimitKmh: Int = 82,
     val obdDeviceAddress: String = "",
     val obdDeviceName: String = "",
     val obdAutoConnect: Boolean = false
@@ -1204,6 +1214,8 @@ data class CockpitConfig(
         put("speedLimitFallbackKmh", speedLimitFallbackKmh)
         put("speedLimitToleranceKmh", speedLimitToleranceKmh)
         put("speedLimitSoundAlert", speedLimitSoundAlert)
+        put("roadContextMode", roadContextMode.name)
+        put("urbanDividedLimitKmh", urbanDividedLimitKmh)
         put("obdDeviceAddress", obdDeviceAddress)
         put("obdDeviceName", obdDeviceName)
         put("obdAutoConnect", obdAutoConnect)
@@ -1371,6 +1383,8 @@ data class CockpitConfig(
                 speedLimitFallbackKmh = json.optInt("speedLimitFallbackKmh", base.speedLimitFallbackKmh).coerceIn(20, 140),
                 speedLimitToleranceKmh = json.optInt("speedLimitToleranceKmh", base.speedLimitToleranceKmh).coerceIn(0, 20),
                 speedLimitSoundAlert = json.optBoolean("speedLimitSoundAlert", base.speedLimitSoundAlert),
+                roadContextMode = readEnum("roadContextMode", RoadContextMode.entries.toTypedArray(), base.roadContextMode),
+                urbanDividedLimitKmh = json.optInt("urbanDividedLimitKmh", base.urbanDividedLimitKmh).coerceIn(40, 110),
                 obdDeviceAddress = json.optString("obdDeviceAddress", base.obdDeviceAddress),
                 obdDeviceName = json.optString("obdDeviceName", base.obdDeviceName).take(40),
                 obdAutoConnect = json.optBoolean("obdAutoConnect", base.obdAutoConnect)

@@ -387,6 +387,12 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         if (prev.defaultMusicAppPackage != next.defaultMusicAppPackage) {
             MediaNotificationListener.setPreferredPackage(getApplication(), next.defaultMusicAppPackage)
         }
+        if (prev.roadContextMode != next.roadContextMode || prev.urbanDividedLimitKmh != next.urbanDividedLimitKmh) {
+            val reevaluated = RoadSpeedLimitService.reevaluateCurrent(next.roadContextMode, next.urbanDividedLimitKmh)
+            if (reevaluated != null) {
+                _uiState.update { it.copy(roadSpeedLimit = reevaluated) }
+            }
+        }
         viewModelScope.launch {
             repository.saveConfig(next)
         }
@@ -1188,14 +1194,16 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
             if (telemetry.hasFix && cfg.speedLimitEnabled) {
-                val activeBearing = if (currentKmhRaw >= 8f) telemetry.bearingDegrees else null
+                val activeBearing = if (currentKmhRaw >= 5f) telemetry.bearingDegrees else null
                 viewModelScope.launch {
                     val info = RoadSpeedLimitService.resolveSpeedLimit(
                         context = getApplication(),
                         lat = telemetry.latitude,
                         lon = telemetry.longitude,
                         fallbackKmh = cfg.speedLimitFallbackKmh,
-                        bearingDegrees = activeBearing
+                        bearingDegrees = activeBearing,
+                        contextMode = cfg.roadContextMode,
+                        urbanDividedLimitKmh = cfg.urbanDividedLimitKmh
                     )
                     if (info != null) {
                         _uiState.update { it.copy(roadSpeedLimit = info) }

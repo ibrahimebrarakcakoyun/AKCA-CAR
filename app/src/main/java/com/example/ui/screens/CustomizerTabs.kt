@@ -79,6 +79,7 @@ import com.example.model.IconShapeStyle
 import com.example.model.LayoutMode
 import com.example.ui.components.DockSlotIconVisual
 import com.example.ui.components.shapeForIconStyle
+import com.example.model.RoadContextMode
 import com.example.model.SpeedUnit
 import com.example.model.WidgetId
 import androidx.compose.material.icons.filled.Bluetooth
@@ -1191,20 +1192,13 @@ fun ScreensTab(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MediaAndGpsTab(
+fun MediaOnlyTab(
     uiState: CockpitUiState,
-    onRequestGps: () -> Unit,
-    onDisableGps: () -> Unit,
     onVolumeSlider: (Float) -> Unit,
     onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit,
-    onNotify: (String) -> Unit,
-    onConnectObd: (address: String, name: String) -> Unit = { _, _ -> },
-    onDisconnectObd: () -> Unit = {},
-    onListPairedObd: () -> List<ObdDeviceOption> = { emptyList() }
+    onNotify: (String) -> Unit
 ) {
     val cfg = uiState.config
-    val tokens = LocalCockpitTokens.current
-    var showObdPicker by remember { mutableStateOf(false) }
 
     DefaultMusicAppCard(
         config = cfg,
@@ -1225,6 +1219,18 @@ fun MediaAndGpsTab(
             )
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SpeedAndSafetyTab(
+    uiState: CockpitUiState,
+    onRequestGps: () -> Unit,
+    onDisableGps: () -> Unit,
+    onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit
+) {
+    val cfg = uiState.config
+    val tokens = LocalCockpitTokens.current
 
     CockpitCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1274,20 +1280,60 @@ fun MediaAndGpsTab(
                     border = BorderStroke(0.75.dp, tokens.primary.copy(alpha = 0.25f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    val sl = uiState.roadSpeedLimit
+                    val metaParts = buildList {
+                        add("${sl.limitKmh} km/s")
+                        if (sl.roadLabel.isNotBlank()) add(sl.roadLabel)
+                        if (sl.countryCode.isNotBlank()) add(sl.countryCode)
+                        if (sl.isFromLiveMap) add(if (sl.isExplicitSign) "Harita Tabelası" else "Yol Sınıfı")
+                    }.joinToString(" • ")
                     Text(
                         text = when {
-                            uiState.roadSpeedLimit.isFromLiveMap ->
-                                "Otomatik Durum: Canlı GPS (${uiState.roadSpeedLimit.limitKmh} km/s • ${uiState.roadSpeedLimit.roadLabel})"
-                            uiState.roadSpeedLimit.isOfflineFallback ->
-                                "Otomatik Durum: Offline (${uiState.roadSpeedLimit.limitKmh} km/s • ${uiState.roadSpeedLimit.roadLabel})"
-                            else ->
-                                "Otomatik Durum: GPS sinyali bekleniyor"
+                            sl.isFromLiveMap -> "Otomatik Durum: Canlı GPS ($metaParts)"
+                            sl.isOfflineFallback -> "Otomatik Durum: Offline ($metaParts)"
+                            else -> "Otomatik Durum: GPS sinyali bekleniyor"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.onSurface,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                     )
                 }
+                Text("Yol Ortamı (Dünya Geneli)", style = MaterialTheme.typography.labelLarge, color = tokens.primary)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    RoadContextMode.entries.forEach { mode ->
+                        OptionPill(
+                            label = mode.label,
+                            selected = cfg.roadContextMode == mode,
+                            onClick = { onMutate { it.copy(roadContextMode = mode) } }
+                        )
+                    }
+                }
+                Text(
+                    text = "Otomatik mod, çevredeki sokak/ışık/yerleşim yoğunluğuna göre şehir içi veya uzun yolu dünya genelinde algılar.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.muted
+                )
+                Text("Şehir İçi Bölünmüş Yol Varsayılanı (km/s)", style = MaterialTheme.typography.labelLarge, color = tokens.primary)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(50, 70, 80, 82, 90).forEach { lim ->
+                        OptionPill(
+                            label = "$lim",
+                            selected = cfg.urbanDividedLimitKmh == lim,
+                            onClick = { onMutate { it.copy(urbanDividedLimitKmh = lim) } }
+                        )
+                    }
+                }
+                Text(
+                    text = "Haritada açık hız tabelası girilmemiş bölünmüş şehir içi bulvarlarda kullanılır; açık tabela varsa her zaman tabela esas alınır.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.muted
+                )
                 Text("Uyarı Toleransı (+km/s)", style = MaterialTheme.typography.labelLarge, color = tokens.primary)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1309,6 +1355,19 @@ fun MediaAndGpsTab(
             }
         }
     }
+}
+
+@Composable
+fun VehicleObdTab(
+    uiState: CockpitUiState,
+    onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit,
+    onConnectObd: (address: String, name: String) -> Unit = { _, _ -> },
+    onDisconnectObd: () -> Unit = {},
+    onListPairedObd: () -> List<ObdDeviceOption> = { emptyList() }
+) {
+    val cfg = uiState.config
+    val tokens = LocalCockpitTokens.current
+    var showObdPicker by remember { mutableStateOf(false) }
 
     // Real OBD-II Bluetooth ELM327 card
     val obd = uiState.obdTelemetry

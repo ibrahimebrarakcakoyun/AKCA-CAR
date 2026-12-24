@@ -4,11 +4,16 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -123,41 +128,76 @@ fun SpeedLimitSignBadge(
 @Composable
 fun OverspeedWarningBanner(
     modifier: Modifier = Modifier,
-    text: String = "AŞIRI HIZ UYARISI!"
+    text: String = "AŞIRI HIZ UYARISI!",
+    subtitle: String = "Hız limitinin üzerindesiniz"
 ) {
+    // Show for 5 seconds, hide for 8 seconds, repeat continuously until speed drops below limit
+    var isVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            isVisible = true
+            kotlinx.coroutines.delay(5_000L)
+            isVisible = false
+            kotlinx.coroutines.delay(8_000L)
+        }
+    }
+
     val infinite = rememberInfiniteTransition(label = "overspeed_pulse")
     val pulse by infinite.animateFloat(
-        initialValue = 0.76f,
+        initialValue = 0.85f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(420), RepeatMode.Reverse),
         label = "overspeed_alpha"
     )
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = Color(0xFF881337).copy(alpha = 0.92f),
-        border = BorderStroke(1.5.dp, Color(0xFFFB7185).copy(alpha = pulse)),
-        modifier = modifier.alpha(pulse)
+
+    AnimatedVisibility(
+        visible = isVisible,
+        enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.88f, animationSpec = tween(220)),
+        exit = fadeOut(tween(280)) + scaleOut(targetScale = 0.92f, animationSpec = tween(280)),
+        modifier = modifier
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = Color(0xFFB91C1C).copy(alpha = 0.96f),
+            border = BorderStroke(3.dp, Color(0xFFFCA5A5).copy(alpha = pulse)),
+            shadowElevation = 12.dp,
+            modifier = Modifier.alpha(pulse)
         ) {
-            Icon(
-                imageVector = Icons.Filled.Warning,
-                contentDescription = null,
-                tint = Color(0xFFFFE4E6),
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp
-                ),
-                color = Color.White,
-                maxLines = 1
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 26.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Warning,
+                    contentDescription = "Aşırı hız uyarısı",
+                    tint = Color(0xFFFFF1F2),
+                    modifier = Modifier.size(34.dp)
+                )
+                Column(horizontalAlignment = Alignment.Start) {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 1.sp
+                        ),
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                    if (subtitle.isNotBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = Color(0xFFFFE4E6),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
     }
 }
