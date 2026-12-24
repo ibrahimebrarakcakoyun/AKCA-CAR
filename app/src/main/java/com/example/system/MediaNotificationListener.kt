@@ -1,13 +1,17 @@
 package com.example.system
 
+import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -27,7 +31,8 @@ data class NowPlayingInfo(
     val isPlaying: Boolean = false,
     val albumArt: Bitmap? = null,
     val durationMs: Long = 0L,
-    val positionMs: Long = 0L
+    val positionMs: Long = 0L,
+    val updatedAtElapsedMs: Long = 0L
 ) {
     val hasTrackInfo: Boolean
         get() = title.isNotBlank()
@@ -46,30 +51,19 @@ enum class MediaControlAction {
 
 /**
  * Reads active MediaSession metadata and playback state only (track title, artist, album, cover art).
- * Does not inspect, store, or process notification messages or text content from other apps.
+ * Registers callbacks on ALL active sessions with a main-looper Handler and refreshes on media
+ * notifications so apps like YouTube Music, Spotify, and Bluetooth AVRCP always stay live.
+ * Does not read, inspect, or store message/chat notification text.
  */
 class MediaNotificationListener : NotificationListenerService() {
 
     private var sessionManager: MediaSessionManager? = null
     private var activeControllers: List<MediaController> = emptyList()
-    private var callbackController: MediaController? = null
+    private val controllerCallbacks = mutableMapOf<MediaSession.Token, Pair<MediaController, MediaController.Callback>>()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
         handleSessionsUpdated(controllers.orEmpty())
-    }
-
-    private val mediaCallback = object : MediaController.Callback() {
-        override fun onPlaybackStateChanged(state: PlaybackState?) {
-            publishFromActiveController()
-        }
-
-        override fun onMetadataChanged(metadata: MediaMetadata?) {
-            publishFromActiveController()
-        }
-
-        override fun onSessionDestroyed() {
-            refreshSessions(applicationContext)
-        }
     }
 
     override fun onListenerConnected() {
@@ -97,14 +91,29 @@ class MediaNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        // Notification text is never read; only re-check active media sessions if none tracked yet
-        if (activeControllers.isEmpty()) {
-            refreshSessions(applicationContext)
+        // Notification text is never read; only re-query active MediaSessions when a media notification posts/updates
+        val hasMediaToken = sbn?.notification?.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true
+        val pkg = sbn?.packageName.orEmpty()
+        val isMediaPkg = pkg.isNotEmpty() && (
+            pkg == preferredPackage ||
+                activeControllers.any { it.packageName == pkg } ||
+                pkg.contains("music", ignoreCase = true) ||
+                pkg.contains("spotify", ignoreCase = true) ||
+                pkg.contains("youtube", ignoreCase = true) ||
+                pkg.contains("avrcp", ignoreCase = true) ||
+                pkg.contains("media", ignoreCase = true) ||
+                pkg.contains("radio", ignoreCase = true)
+            )
+        if (hasMediaToken || isMediaPkg || activeControllers.isEmpty()) {
+            mainHandler.post { refreshSessions(applicationContext) }
         }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        // No-op; session destruction is tracked via MediaSessionManager
+        val pkg = sbn?.packageName.orEmpty()
+        if (activeControllers.any { it.packageName == pkg }) {
+            mainHandler.post { refreshSessions(applicationContext) }
+        }
     }
 
     private fun attachSessionManager() {
@@ -113,13 +122,15 @@ class MediaNotificationListener : NotificationListenerService() {
         val component = ComponentName(this, MediaNotificationListener::class.java)
         runCatching {
             manager.removeOnActiveSessionsChangedListener(sessionsListener)
-            manager.addOnActiveSessionsChangedListener(sessionsListener, component)
+            manager.addOnActiveSessionsChangedListener(sessionsListener, component, mainHandler)
         }
     }
 
     private fun detachCallbacks() {
-        runCatching { callbackController?.unregisterCallback(mediaCallback) }
-        callbackController = null
+        controllerCallbacks.values.forEach { (controller, cb) ->
+            runCatching { controller.unregisterCallback(cb) }
+        }
+        controllerCallbacks.clear()
         runCatching { sessionManager?.removeOnActiveSessionsChangedListener(sessionsListener) }
         activeControllers = emptyList()
     }
@@ -140,89 +151,85 @@ class MediaNotificationListener : NotificationListenerService() {
 
     private fun handleSessionsUpdated(controllers: List<MediaController>) {
         activeControllers = controllers
+        val currentTokens = controllers.map { it.sessionToken }.toSet()
+
+        // Remove stale callbacks
+        val iterator = controllerCallbacks.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (entry.key !in currentTokens) {
+                runCatching { entry.value.first.unregisterCallback(entry.value.second) }
+                iterator.remove()
+            }
+        }
+
+        // Attach callbacks to EVERY active controller on the main Handler so YouTube Music/Spotify switches never get missed
+        for (ctrl in controllers) {
+            if (ctrl.sessionToken !in controllerCallbacks) {
+                val cb = object : MediaController.Callback() {
+                    override fun onPlaybackStateChanged(state: PlaybackState?) {
+                        publishFromController(ctrl, overrideState = state)
+                    }
+
+                    override fun onMetadataChanged(metadata: MediaMetadata?) {
+                        publishFromController(ctrl, overrideMetadata = metadata)
+                    }
+
+                    override fun onSessionDestroyed() {
+                        mainHandler.post { refreshSessions(applicationContext) }
+                    }
+                }
+                runCatching {
+                    ctrl.registerCallback(cb, mainHandler)
+                    controllerCallbacks[ctrl.sessionToken] = ctrl to cb
+                }
+            }
+        }
+
         val chosen = pickBestController(controllers, preferredPackage)
-        if (callbackController?.sessionToken != chosen?.sessionToken) {
-            runCatching { callbackController?.unregisterCallback(mediaCallback) }
-            callbackController = chosen
-            if (chosen != null) {
-                runCatching { chosen.registerCallback(mediaCallback) }
-            }
-        }
         publishFromController(chosen)
     }
 
-    private fun publishFromActiveController() {
-        val chosen = pickBestController(activeControllers, preferredPackage)
-        if (callbackController?.sessionToken != chosen?.sessionToken) {
-            runCatching { callbackController?.unregisterCallback(mediaCallback) }
-            callbackController = chosen
-            if (chosen != null) {
-                runCatching { chosen.registerCallback(mediaCallback) }
-            }
-        }
-        publishFromController(chosen)
-    }
-
-    private fun publishFromController(controller: MediaController?) {
+    private fun publishFromController(
+        changedController: MediaController?,
+        overrideMetadata: MediaMetadata? = null,
+        overrideState: PlaybackState? = null
+    ) {
         val hasAccess = isNotificationAccessEnabled(applicationContext)
         if (!hasAccess) {
             _nowPlaying.value = NowPlayingInfo(hasAccess = false)
             return
         }
-        if (controller == null) {
+
+        val chosen = if (overrideMetadata != null || overrideState != null) {
+            val state = overrideState ?: changedController?.playbackState
+            val isNowPlaying = state?.state == PlaybackState.STATE_PLAYING || state?.state == PlaybackState.STATE_BUFFERING
+            if (changedController != null && (isNowPlaying || changedController.packageName == preferredPackage || _nowPlaying.value.packageName == changedController.packageName)) {
+                changedController
+            } else {
+                pickBestController(activeControllers, preferredPackage) ?: changedController
+            }
+        } else {
+            changedController
+        }
+
+        if (chosen == null) {
             _nowPlaying.value = NowPlayingInfo(hasAccess = true)
             return
         }
 
-        val metadata = controller.metadata
-        val playback = controller.playbackState
-        val pkg = controller.packageName.orEmpty()
-        val label = resolveAppLabel(applicationContext, pkg)
-
-        val title = metadata?.firstNonBlank(
-            MediaMetadata.METADATA_KEY_TITLE,
-            MediaMetadata.METADATA_KEY_DISPLAY_TITLE
-        ).orEmpty()
-
-        val artist = metadata?.firstNonBlank(
-            MediaMetadata.METADATA_KEY_ARTIST,
-            MediaMetadata.METADATA_KEY_ALBUM_ARTIST,
-            MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE,
-            MediaMetadata.METADATA_KEY_AUTHOR,
-            MediaMetadata.METADATA_KEY_WRITER
-        ).orEmpty()
-
-        val album = metadata?.firstNonBlank(
-            MediaMetadata.METADATA_KEY_ALBUM,
-            MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION
-        ).orEmpty()
-
-        val rawArt = metadata?.let {
-            it.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: it.getBitmap(MediaMetadata.METADATA_KEY_ART)
-                ?: it.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        val metadata = if (chosen.sessionToken == changedController?.sessionToken && overrideMetadata != null) {
+            overrideMetadata
+        } else {
+            chosen.metadata
         }
-        val art = rawArt?.let(::downscaleBitmapIfNeeded)
+        val playback = if (chosen.sessionToken == changedController?.sessionToken && overrideState != null) {
+            overrideState
+        } else {
+            chosen.playbackState
+        }
 
-        val isPlaying = playback?.state == PlaybackState.STATE_PLAYING ||
-            playback?.state == PlaybackState.STATE_BUFFERING
-
-        val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L
-        val position = playback?.position?.coerceAtLeast(0L) ?: 0L
-
-        _nowPlaying.value = NowPlayingInfo(
-            hasAccess = true,
-            isLocalSource = false,
-            packageName = pkg,
-            appLabel = label,
-            title = title,
-            artist = artist,
-            album = album,
-            isPlaying = isPlaying,
-            albumArt = art,
-            durationMs = duration,
-            positionMs = position
-        )
+        _nowPlaying.value = buildNowPlayingInfo(applicationContext, chosen, metadata, playback)
     }
 
     companion object {
@@ -273,35 +280,7 @@ class MediaNotificationListener : NotificationListenerService() {
                     if (chosen == null) {
                         _nowPlaying.value = NowPlayingInfo(hasAccess = true)
                     } else {
-                        val metadata = chosen.metadata
-                        val playback = chosen.playbackState
-                        val pkg = chosen.packageName.orEmpty()
-                        val rawArt = metadata?.let {
-                            it.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                                ?: it.getBitmap(MediaMetadata.METADATA_KEY_ART)
-                                ?: it.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-                        }
-                        _nowPlaying.value = NowPlayingInfo(
-                            hasAccess = true,
-                            isLocalSource = false,
-                            packageName = pkg,
-                            appLabel = resolveAppLabel(context, pkg),
-                            title = metadata?.firstNonBlank(
-                                MediaMetadata.METADATA_KEY_TITLE,
-                                MediaMetadata.METADATA_KEY_DISPLAY_TITLE
-                            ).orEmpty(),
-                            artist = metadata?.firstNonBlank(
-                                MediaMetadata.METADATA_KEY_ARTIST,
-                                MediaMetadata.METADATA_KEY_ALBUM_ARTIST,
-                                MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE,
-                                MediaMetadata.METADATA_KEY_AUTHOR
-                            ).orEmpty(),
-                            album = metadata?.firstNonBlank(MediaMetadata.METADATA_KEY_ALBUM).orEmpty(),
-                            isPlaying = playback?.state == PlaybackState.STATE_PLAYING,
-                            albumArt = rawArt?.let(::downscaleBitmapIfNeeded),
-                            durationMs = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L,
-                            positionMs = playback?.position?.coerceAtLeast(0L) ?: 0L
-                        )
+                        _nowPlaying.value = buildNowPlayingInfo(context, chosen, chosen.metadata, chosen.playbackState)
                     }
                 }.onFailure {
                     _nowPlaying.value = NowPlayingInfo(hasAccess = true)
@@ -309,16 +288,70 @@ class MediaNotificationListener : NotificationListenerService() {
             }
         }
 
+        private fun buildNowPlayingInfo(
+            context: Context,
+            controller: MediaController,
+            metadata: MediaMetadata?,
+            playback: PlaybackState?
+        ): NowPlayingInfo {
+            val pkg = controller.packageName.orEmpty()
+            val label = resolveAppLabel(context, pkg)
+
+            val title = metadata?.firstNonBlank(
+                MediaMetadata.METADATA_KEY_TITLE,
+                MediaMetadata.METADATA_KEY_DISPLAY_TITLE
+            ).orEmpty()
+
+            val artist = metadata?.firstNonBlank(
+                MediaMetadata.METADATA_KEY_ARTIST,
+                MediaMetadata.METADATA_KEY_ALBUM_ARTIST,
+                MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE,
+                MediaMetadata.METADATA_KEY_AUTHOR,
+                MediaMetadata.METADATA_KEY_WRITER
+            ).orEmpty()
+
+            val album = metadata?.firstNonBlank(
+                MediaMetadata.METADATA_KEY_ALBUM,
+                MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION
+            ).orEmpty()
+
+            val rawArt = metadata?.let {
+                it.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                    ?: it.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                    ?: it.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            }
+            val art = rawArt?.let(::downscaleBitmapIfNeeded)
+
+            val isPlaying = playback?.state == PlaybackState.STATE_PLAYING ||
+                playback?.state == PlaybackState.STATE_BUFFERING
+
+            val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L
+            val position = playback?.position?.coerceAtLeast(0L) ?: 0L
+
+            return NowPlayingInfo(
+                hasAccess = true,
+                isLocalSource = false,
+                packageName = pkg,
+                appLabel = label,
+                title = title,
+                artist = artist,
+                album = album,
+                isPlaying = isPlaying,
+                albumArt = art,
+                durationMs = duration,
+                positionMs = position,
+                updatedAtElapsedMs = android.os.SystemClock.elapsedRealtime()
+            )
+        }
+
         fun dispatchControl(context: Context, action: MediaControlAction, targetPackage: String = preferredPackage): Boolean {
             if (!isNotificationAccessEnabled(context)) return false
-            val controllers = instance?.activeControllers.orEmpty().ifEmpty {
-                runCatching {
-                    val manager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
-                        ?: return false
-                    val component = ComponentName(context, MediaNotificationListener::class.java)
-                    manager.getActiveSessions(component)
-                }.getOrDefault(emptyList())
-            }
+            val controllers = runCatching {
+                val manager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
+                val component = ComponentName(context, MediaNotificationListener::class.java)
+                manager?.getActiveSessions(component).orEmpty()
+            }.getOrDefault(emptyList()).ifEmpty { instance?.activeControllers.orEmpty() }
+
             val chosen = pickBestController(controllers, targetPackage) ?: return false
             val controls = chosen.transportControls
             return runCatching {
@@ -356,11 +389,21 @@ class MediaNotificationListener : NotificationListenerService() {
             val preferred = preferredPkg.trim()
             if (preferred.isNotEmpty()) {
                 val matching = controllers.filter { it.packageName == preferred }
-                matching.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }?.let { return it }
+                matching.firstOrNull {
+                    it.playbackState?.state == PlaybackState.STATE_PLAYING ||
+                        it.playbackState?.state == PlaybackState.STATE_BUFFERING
+                }?.let { return it }
+            }
+            // Any currently playing session beats a paused preferred session
+            controllers.firstOrNull {
+                it.playbackState?.state == PlaybackState.STATE_PLAYING ||
+                    it.playbackState?.state == PlaybackState.STATE_BUFFERING
+            }?.let { return it }
+            if (preferred.isNotEmpty()) {
+                val matching = controllers.filter { it.packageName == preferred }
                 matching.firstOrNull { !it.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrBlank() }?.let { return it }
                 matching.firstOrNull()?.let { return it }
             }
-            controllers.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }?.let { return it }
             controllers.firstOrNull { !it.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrBlank() }?.let { return it }
             return controllers.firstOrNull()
         }

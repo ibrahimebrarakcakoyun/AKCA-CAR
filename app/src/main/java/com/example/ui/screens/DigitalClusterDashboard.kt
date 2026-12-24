@@ -1,10 +1,15 @@
 package com.example.ui.screens
 
 import android.os.SystemClock
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,18 +38,11 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.GpsOff
 import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Terrain
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -64,6 +63,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -77,11 +77,16 @@ import com.example.R
 import com.example.model.ClusterCenterMode
 import com.example.model.CockpitConfig
 import com.example.model.SpeedUnit
+import com.example.system.launchAppByPackage
 import com.example.ui.components.CarBrandLogoGraphic
+import com.example.ui.components.OverspeedWarningBanner
+import com.example.ui.components.SpeedLimitSignBadge
+import com.example.ui.components.bearingToShortTurkishDir
+import com.example.ui.components.formatClockTime
+import com.example.ui.components.formatTurkishDate
+import com.example.ui.components.resolveDashboardTelemetry
 import com.example.ui.theme.LocalCockpitTokens
 import com.example.viewmodel.CockpitUiState
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -118,64 +123,55 @@ fun DigitalClusterDashboard(
     onCycleDimmer: () -> Unit,
     onResetTrip: () -> Unit,
     onAccent: (Long) -> Unit = {},
-    onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit = {}
+    onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit = {},
+    onSetFixedShortcut: (Int, String, String) -> Unit = { _, _, _ -> },
+    onNotify: (String) -> Unit = {}
 ) {
     val config = uiState.config
     val tokens = LocalCockpitTokens.current
+    val context = LocalContext.current
     val accent = if (tokens.isLight) Color.White else tokens.primary
     val textColor = Color(config.clusterTextHex)
-    val trLocale = remember { Locale.forLanguageTag("tr-TR") }
     var showCustomizeDialog by remember { mutableStateOf(false) }
+    var pickingShortcutSlot by remember { mutableStateOf<Int?>(null) }
 
-    val timePattern = when {
-        config.clock24h && config.showSeconds -> "HH:mm:ss"
-        config.clock24h -> "HH:mm"
-        config.showSeconds -> "hh:mm:ss"
-        else -> "hh:mm"
+    val logoPulse = rememberInfiniteTransition(label = "cluster_logo_pulse")
+    val breathScale by logoPulse.animateFloat(
+        initialValue = 0.97f,
+        targetValue = 1.045f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "logo_scale"
+    )
+    val glowAlpha by logoPulse.animateFloat(
+        initialValue = 0.16f,
+        targetValue = 0.36f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "logo_glow"
+    )
+
+    val clockText = remember(uiState.currentTimeMillis, config.clock24h, config.showSeconds) {
+        formatClockTime(uiState.currentTimeMillis, config.clock24h, config.showSeconds)
     }
-    val clockText = remember(uiState.currentTimeMillis, timePattern) {
-        SimpleDateFormat(timePattern, trLocale).format(Date(uiState.currentTimeMillis))
-    }
-    val dateText = remember(uiState.currentTimeMillis) {
-        SimpleDateFormat("EEEE, d MMMM", trLocale).format(Date(uiState.currentTimeMillis))
+    val dateText = remember(uiState.currentTimeMillis / 60000) {
+        formatTurkishDate(uiState.currentTimeMillis, "EEEE, d MMMM")
     }
 
-    val speedFactor = config.speedUnit.factor
+    val telemetry = resolveDashboardTelemetry(uiState)
     val speedUnitLabel = if (config.speedUnit == SpeedUnit.KMH) "Km/S" else "MPH"
-    val hasSpeed = config.previewSpeedMode || uiState.gpsTelemetry.hasFix
-    val displayedSpeed = when {
-        config.previewSpeedMode -> config.previewSpeedKmh * (if (config.speedUnit == SpeedUnit.KMH) 1f else 0.621371f)
-        uiState.gpsTelemetry.hasFix -> uiState.gpsTelemetry.speedMps * speedFactor
-        else -> 0f
-    }
-    val speedString = if (hasSpeed) {
-        if (displayedSpeed < 10f) String.format(Locale.US, "%.1f", displayedSpeed)
-        else displayedSpeed.roundToInt().toString()
-    } else {
-        "0.0"
-    }
+    val displayedSpeed = telemetry.displayedSpeed
+    val speedString = if (displayedSpeed < 10f) String.format(Locale.US, "%.1f", displayedSpeed)
+    else displayedSpeed.roundToInt().toString()
 
-    val bearing = uiState.gpsTelemetry.bearingDegrees.roundToInt()
-    val compassDir = remember(bearing) { bearingToTurkishDir(bearing) }
+    val effectiveLimitKmh = telemetry.limitKmh
+    val isOverspeed = telemetry.isOverspeed
+
+    val bearing = config.applyCompassOffset(uiState.gpsTelemetry.bearingDegrees).roundToInt()
+    val compassDir = remember(bearing) { bearingToShortTurkishDir(bearing) }
     val altitudeText = if (uiState.gpsTelemetry.hasFix) "${uiState.gpsTelemetry.altitudeMeters.roundToInt()} m" else "0 m"
 
-    val tripElapsedSec = ((SystemClock.elapsedRealtime() - uiState.tripStartElapsedMs) / 1000L).coerceAtLeast(0L)
-    val tripMinutes = tripElapsedSec / 60L
-    val tripSeconds = tripElapsedSec % 60L
-    val tripTimeStr = String.format(Locale.US, "%02d:%02d", tripMinutes, tripSeconds)
-
-    val distMeters = uiState.tripDistanceMeters
-    val tripDistanceStr = if (distMeters >= 1000.0) {
-        String.format(Locale.US, "%.1f km", distMeters / 1000.0)
-    } else {
-        "${distMeters.roundToInt()} m"
-    }
-    val maxSpeedConverted = uiState.maxSpeedKmh * (if (config.speedUnit == SpeedUnit.KMH) 1f else 0.621371f)
-    val maxSpeedStr = if (maxSpeedConverted > 0.1f) {
-        String.format(Locale.US, "%.1f", maxSpeedConverted)
-    } else {
-        "0.0"
-    }
+    val tripTimeStr = telemetry.tripTimeStr
+    val tripDistanceStr = telemetry.tripDistStr
+    val maxSpeedStr = telemetry.maxSpeedStr
 
     val songTitle = uiState.nowPlaying.title.ifBlank {
         uiState.playlist.getOrNull(uiState.currentTrackIndex)?.title.orEmpty()
@@ -186,6 +182,7 @@ fun DigitalClusterDashboard(
         if (uiState.hasMediaListenerAccess) "Şarkı bilgisi bekleniyor"
         else "Müzik için dokunun"
     }
+    val musicAppPkg = uiState.nowPlaying.packageName.ifBlank { config.defaultMusicAppPackage }
 
     Box(
         modifier = Modifier
@@ -200,49 +197,33 @@ fun DigitalClusterDashboard(
             val isLandscape = w > h
             val isWide = w >= 680.dp && h >= 440.dp
 
-            // Shared exact geometry so Canvas bezel/wings and overlaid data NEVER misalign!
             val bezelLeft = if (isLandscape) (w * 0.068f).coerceAtLeast(48.dp) else 10.dp
             val bezelRight = w - bezelLeft
-            val bezelTop = if (isLandscape) (h * 0.06f).coerceIn(10.dp, 28.dp) else (h * 0.11f)
-            val bezelBot = if (isLandscape) (h - 62.dp).coerceAtMost(h * 0.83f) else (h * 0.82f)
+            val bezelTop = if (isLandscape) (h * 0.055f).coerceIn(10.dp, 26.dp) else (h * 0.10f)
+            val bezelBot = if (isLandscape) (h - 66.dp).coerceAtMost(h * 0.82f) else (h * 0.82f)
             val bezelW = bezelRight - bezelLeft
             val bezelH = bezelBot - bezelTop
 
             val wingMidY = bezelTop + bezelH * if (isLandscape) 0.56f else 0.55f
-            val wingHalfH = (bezelH * if (isLandscape) 0.37f else 0.33f)
-            val wingOuterW = (bezelW * if (isLandscape) 0.295f else 0.35f)
+            val wingHalfH = bezelH * if (isLandscape) 0.37f else 0.33f
+            val wingOuterW = bezelW * if (isLandscape) 0.295f else 0.35f
             val wingInsetPad = bezelW * 0.032f
             val leftWingCx = bezelLeft + wingInsetPad + wingOuterW * 0.48f
             val rightWingCx = bezelRight - wingInsetPad - wingOuterW * 0.48f
-
-            // Generous clear interior box strictly inside the innermost wing pinstripe
             val innerBoxW = wingOuterW * 0.68f
             val innerBoxH = wingHalfH * 1.18f
 
             val geom = ClusterGeometry(
-                bezelLeft = bezelLeft,
-                bezelRight = bezelRight,
-                bezelTop = bezelTop,
-                bezelBot = bezelBot,
-                bezelW = bezelW,
-                bezelH = bezelH,
-                wingMidY = wingMidY,
-                wingHalfH = wingHalfH,
-                wingOuterW = wingOuterW,
-                leftWingCx = leftWingCx,
-                rightWingCx = rightWingCx,
-                innerBoxW = innerBoxW,
-                innerBoxH = innerBoxH,
-                isLandscape = isLandscape,
-                isWide = isWide
+                bezelLeft, bezelRight, bezelTop, bezelBot, bezelW, bezelH,
+                wingMidY, wingHalfH, wingOuterW, leftWingCx, rightWingCx,
+                innerBoxW, innerBoxH, isLandscape, isWide
             )
 
             val showRoadBackdrop = config.clusterCenterMode == ClusterCenterMode.CAR_ROAD ||
                 (config.clusterShowRoad && config.clusterCenterMode != ClusterCenterMode.NONE)
 
-            // 1. Optional road + matte coupe backdrop blended into OLED black
             if (showRoadBackdrop) {
-                val roadAlpha = if (config.clusterCenterMode == ClusterCenterMode.CAR_ROAD) 1f else 0.38f
+                val roadAlpha = if (config.clusterCenterMode == ClusterCenterMode.CAR_ROAD) 1f else 0.34f
                 Box(
                     modifier = Modifier
                         .offset(x = bezelLeft, y = bezelTop)
@@ -253,9 +234,7 @@ fun DigitalClusterDashboard(
                         painter = painterResource(R.drawable.img_wp_digital_cluster),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .alpha(roadAlpha)
+                        modifier = Modifier.fillMaxSize().alpha(roadAlpha)
                     )
                     Box(
                         modifier = Modifier
@@ -286,17 +265,16 @@ fun DigitalClusterDashboard(
                 }
             }
 
-            // 2. Outer metallic bezel & symmetric chamfered diamond wings drawn from exact ClusterGeometry
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawDigitalClusterWings(geom = geom, accent = accent)
             }
 
-            // 3. Top-Center Clock, Date & Now Playing (strictly inside upper bezel)
-            val centerZoneW = (bezelW * 0.38f).coerceAtLeast(150.dp)
+            val centerZoneW = (bezelW * 0.36f).coerceAtLeast(150.dp)
             val clockSp = (bezelH.value * if (isWide) 0.115f else 0.105f).coerceIn(22f, 44f).sp
             val dateSp = (bezelH.value * 0.036f).coerceIn(10f, 14f).sp
-            val songSp = (bezelH.value * 0.052f).coerceIn(12f, 20f).sp
-            val subSp = (bezelH.value * 0.036f).coerceIn(10f, 14f).sp
+            val songSp = (bezelH.value * 0.050f).coerceIn(12f, 20f).sp
+            val subSp = (bezelH.value * 0.035f).coerceIn(10f, 13f).sp
+
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
@@ -346,28 +324,50 @@ fun DigitalClusterDashboard(
                 )
             }
 
-            // 4. Upper-shoulder GPS & Compass (inside bezel shoulders)
+            if (isOverspeed) {
+                OverspeedWarningBanner(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = bezelTop + bezelH * 0.34f)
+                )
+            }
+
+            // GPS shoulder & speed limit sign
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
-                    .offset(x = bezelLeft + bezelW * 0.085f, y = bezelTop + bezelH * 0.06f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onRequestGps)
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .offset(x = bezelLeft + bezelW * 0.085f, y = bezelTop + bezelH * 0.055f)
             ) {
-                Icon(
-                    imageVector = if (uiState.gpsTelemetry.hasFix) Icons.Filled.GpsFixed else Icons.Filled.GpsOff,
-                    contentDescription = "GPS",
-                    tint = if (uiState.gpsTelemetry.hasFix) Color(0xFF4ADE80) else textColor.copy(alpha = 0.55f),
-                    modifier = Modifier.size(if (isWide) 18.dp else 15.dp)
-                )
-                Text(
-                    text = if (uiState.gpsTelemetry.hasFix) "GPS" else "GPS Aç",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = if (isWide) 12.sp else 10.sp),
-                    color = textColor.copy(alpha = 0.72f),
-                    maxLines = 1
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onRequestGps)
+                        .padding(horizontal = 4.dp, vertical = 3.dp)
+                ) {
+                    Icon(
+                        imageVector = if (uiState.gpsTelemetry.hasFix) Icons.Filled.GpsFixed else Icons.Filled.GpsOff,
+                        contentDescription = "GPS",
+                        tint = if (uiState.gpsTelemetry.hasFix) Color(0xFF4ADE80) else textColor.copy(alpha = 0.55f),
+                        modifier = Modifier.size(if (isWide) 18.dp else 15.dp)
+                    )
+                    Text(
+                        text = if (uiState.gpsTelemetry.hasFix) "GPS" else "GPS Aç",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = if (isWide) 12.sp else 10.sp),
+                        color = textColor.copy(alpha = 0.72f),
+                        maxLines = 1
+                    )
+                }
+                if (config.speedLimitEnabled) {
+                    SpeedLimitSignBadge(
+                        limitKmh = effectiveLimitKmh,
+                        roadLabel = "",
+                        isOverspeed = isOverspeed,
+                        sizeDp = if (isWide) 42.dp else 34.dp
+                    )
+                }
             }
 
             Row(
@@ -377,12 +377,7 @@ fun DigitalClusterDashboard(
                     .offset(x = bezelRight - bezelW * 0.21f, y = bezelTop + bezelH * 0.06f)
                     .padding(horizontal = 6.dp, vertical = 4.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Explore,
-                    contentDescription = "Pusula",
-                    tint = accent.copy(alpha = 0.85f),
-                    modifier = Modifier.size(if (isWide) 18.dp else 15.dp)
-                )
+                Icon(Icons.Filled.Explore, "Pusula", tint = accent.copy(alpha = 0.85f), modifier = Modifier.size(if (isWide) 18.dp else 15.dp))
                 Text(
                     text = if (uiState.gpsTelemetry.hasFix) "$bearing° $compassDir" else "--°",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = if (isWide) 12.sp else 10.sp),
@@ -391,11 +386,12 @@ fun DigitalClusterDashboard(
                 )
             }
 
-            // 5. Center interactive car / brand logo / custom logo stage
-            val centerLogoSize = (min(bezelH.value * 0.42f, bezelW.value * 0.22f) * config.clusterLogoScale)
-                .coerceIn(56f, 220f).dp
-            val centerStageTop = bezelTop + bezelH * 0.42f
-            val centerStageH = (bezelBot - centerStageTop - 6.dp).coerceAtLeast(60.dp)
+            // Center Stage: larger, truly centered, subtly animated Logo OR 2-Line wide stylized text!
+            val centerStageTop = bezelTop + bezelH * 0.36f
+            val centerStageH = (bezelBot - centerStageTop - 6.dp).coerceAtLeast(80.dp)
+            val centerLogoSize = (min(centerStageH.value * 0.82f, centerZoneW.value * 0.78f) * config.clusterLogoScale)
+                .coerceIn(72f, 250f).dp
+
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -411,9 +407,10 @@ fun DigitalClusterDashboard(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(centerLogoSize)
+                                .scale(breathScale)
                                 .background(
                                     Brush.radialGradient(
-                                        0f to accent.copy(alpha = 0.24f),
+                                        0f to accent.copy(alpha = glowAlpha),
                                         0.72f to Color.Transparent
                                     ),
                                     CircleShape
@@ -423,21 +420,35 @@ fun DigitalClusterDashboard(
                                 brandId = config.clusterBrandId,
                                 tint = textColor,
                                 accent = accent,
-                                cornerRadius = 18.dp,
+                                cornerRadius = 22.dp,
                                 modifier = Modifier.size(centerLogoSize * 0.84f)
                             )
                         }
                     }
                     ClusterCenterMode.CUSTOM_LOGO -> {
                         if (!config.clusterCustomLogoUri.isNullOrBlank()) {
-                            AsyncImage(
-                                model = config.clusterCustomLogoUri,
-                                contentDescription = "Özel Orta Logo",
-                                contentScale = ContentScale.Fit,
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(centerLogoSize)
-                                    .clip(RoundedCornerShape(16.dp))
-                            )
+                                    .scale(breathScale)
+                                    .background(
+                                        Brush.radialGradient(
+                                            0f to accent.copy(alpha = glowAlpha),
+                                            0.72f to Color.Transparent
+                                        ),
+                                        CircleShape
+                                    )
+                            ) {
+                                AsyncImage(
+                                    model = config.clusterCustomLogoUri,
+                                    contentDescription = "Özel Orta Logo",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .size(centerLogoSize * 0.88f)
+                                        .clip(RoundedCornerShape(16.dp))
+                                )
+                            }
                         } else {
                             Text(
                                 text = "Logo seçmek için dokunun",
@@ -447,13 +458,48 @@ fun DigitalClusterDashboard(
                             )
                         }
                     }
-                    ClusterCenterMode.CAR_ROAD, ClusterCenterMode.NONE -> {
-                        // Tapping the road/car still opens quick customize dialog!
+                    ClusterCenterMode.CUSTOM_TEXT -> {
+                        val line1Sp = (min(centerStageH.value * 0.25f, centerZoneW.value * 0.14f) * config.clusterTextScale)
+                            .coerceIn(18f, 52f).sp
+                        val line2Sp = (line1Sp.value * 0.72f).coerceIn(14f, 40f).sp
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .scale(breathScale)
+                                .padding(horizontal = 6.dp)
+                        ) {
+                            if (config.clusterTextLine1.isNotBlank()) {
+                                Text(
+                                    text = config.clusterTextLine1.uppercase(),
+                                    fontFamily = tokens.displayFont,
+                                    fontSize = line1Sp,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 5.sp,
+                                    color = textColor,
+                                    maxLines = 1,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                            if (config.clusterTextLine2.isNotBlank()) {
+                                Text(
+                                    text = config.clusterTextLine2.uppercase(),
+                                    fontFamily = tokens.displayFont,
+                                    fontSize = line2Sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 6.sp,
+                                    color = accent,
+                                    maxLines = 1,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
                     }
+                    ClusterCenterMode.CAR_ROAD, ClusterCenterMode.NONE -> Unit
                 }
             }
 
-            // 6. LEFT WING: Speed strictly DEAD-CENTER inside the left wing frame
+            // LEFT WING: Speed
             val speedFontSp = min(innerBoxH.value * 0.44f, innerBoxW.value * 0.38f).coerceIn(22f, 70f).sp
             val unitFontSp = (speedFontSp.value * 0.29f).coerceIn(10f, 18f).sp
             Box(
@@ -464,10 +510,7 @@ fun DigitalClusterDashboard(
                     .clip(RoundedCornerShape(16.dp))
                     .clickable(onClick = onRequestGps)
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Text(
                         text = speedString,
                         style = MaterialTheme.typography.displayLarge.copy(
@@ -476,16 +519,13 @@ fun DigitalClusterDashboard(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.5.sp
                         ),
-                        color = textColor,
+                        color = if (isOverspeed) Color(0xFFFB7185) else textColor,
                         maxLines = 1,
                         softWrap = false
                     )
                     Text(
                         text = speedUnitLabel,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = unitFontSp,
-                            lineHeight = unitFontSp * 1.1f
-                        ),
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = unitFontSp, lineHeight = unitFontSp * 1.1f),
                         color = accent.copy(alpha = 0.9f),
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -493,17 +533,12 @@ fun DigitalClusterDashboard(
                     )
                     if (config.previewSpeedMode) {
                         Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "ÖNİZLEME",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                            color = Color(0xFFF59E0B),
-                            maxLines = 1
-                        )
+                        Text("ÖNİZLEME", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = Color(0xFFF59E0B), maxLines = 1)
                     }
                 }
             }
 
-            // 7. RIGHT WING: Trip Stats strictly DEAD-CENTER inside the right wing frame (never clips!)
+            // RIGHT WING: Trip Stats
             val statValSp = min(innerBoxH.value * 0.20f, innerBoxW.value * 0.125f).coerceIn(11f, 26f).sp
             val statLblSp = (statValSp.value * 0.54f).coerceIn(8f, 12f).sp
             val statGap = (innerBoxH * 0.06f).coerceIn(3.dp, 12.dp)
@@ -526,151 +561,73 @@ fun DigitalClusterDashboard(
                 }
             }
 
-            // 8. Outer corner controls (strictly outside the bezel)
+            // Corner actions
             IconButton(
                 onClick = onOpenApps,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 4.dp, top = 6.dp)
-                    .testTag("cluster_apps_button")
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 6.dp).testTag("cluster_apps_button")
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Apps,
-                    contentDescription = "Uygulamalar",
-                    tint = Color.White.copy(alpha = 0.88f),
-                    modifier = Modifier.size(if (isWide) 28.dp else 24.dp)
-                )
+                Icon(Icons.Filled.Apps, "Uygulamalar", tint = Color.White.copy(alpha = 0.88f), modifier = Modifier.size(if (isWide) 28.dp else 24.dp))
             }
-
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(end = 4.dp, top = 6.dp)
+                modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp, top = 6.dp)
             ) {
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag("cluster_settings_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Settings,
-                        contentDescription = "Ayarlar",
-                        tint = Color.White.copy(alpha = 0.88f),
-                        modifier = Modifier.size(if (isWide) 28.dp else 24.dp)
-                    )
+                IconButton(onClick = onOpenSettings, modifier = Modifier.testTag("cluster_settings_button")) {
+                    Icon(Icons.Filled.Settings, "Ayarlar", tint = Color.White.copy(alpha = 0.88f), modifier = Modifier.size(if (isWide) 28.dp else 24.dp))
                 }
-                IconButton(
-                    onClick = { showCustomizeDialog = true },
-                    modifier = Modifier.testTag("cluster_customize_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.ColorLens,
-                        contentDescription = "Renk ve Logo",
-                        tint = accent.copy(alpha = 0.92f),
-                        modifier = Modifier.size(if (isWide) 26.dp else 22.dp)
-                    )
+                IconButton(onClick = { showCustomizeDialog = true }, modifier = Modifier.testTag("cluster_customize_button")) {
+                    Icon(Icons.Filled.ColorLens, "Renk ve Logo", tint = accent.copy(alpha = 0.92f), modifier = Modifier.size(if (isWide) 26.dp else 22.dp))
                 }
             }
-
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = 10.dp, bottom = 8.dp)
+                    .padding(start = 8.dp, bottom = 6.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable(onClick = onRequestGps)
                     .padding(4.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Terrain,
-                    contentDescription = "Rakım",
-                    tint = Color.White.copy(alpha = 0.72f),
-                    modifier = Modifier.size(if (isWide) 22.dp else 18.dp)
-                )
-                Text(
-                    text = altitudeText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = if (isWide) 12.sp else 10.sp),
-                    color = Color.White.copy(alpha = 0.82f),
-                    maxLines = 1
-                )
+                Icon(Icons.Filled.Terrain, "Rakım", tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(if (isWide) 20.dp else 17.dp))
+                Text(altitudeText, style = MaterialTheme.typography.labelSmall.copy(fontSize = if (isWide) 11.sp else 9.sp), color = Color.White.copy(alpha = 0.82f), maxLines = 1)
             }
-
             IconButton(
                 onClick = onCycleDimmer,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 4.dp, bottom = 6.dp)
-                    .testTag("cluster_dimmer_button")
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 4.dp).testTag("cluster_dimmer_button")
             ) {
                 Icon(
-                    imageVector = if (config.nightDimmer > 0.1f) Icons.Filled.BrightnessLow else Icons.Filled.LightMode,
-                    contentDescription = "Parlaklık",
+                    if (config.nightDimmer > 0.1f) Icons.Filled.BrightnessLow else Icons.Filled.LightMode,
+                    "Parlaklık",
                     tint = Color.White.copy(alpha = 0.88f),
-                    modifier = Modifier.size(if (isWide) 26.dp else 22.dp)
+                    modifier = Modifier.size(if (isWide) 24.dp else 20.dp)
                 )
             }
 
-            // 9. Bottom sleek media transport bar centered cleanly BELOW the bezel
-            val bottomBandH = (h - bezelBot).coerceAtLeast(56.dp)
-            val playSize = (bottomBandH - 10.dp).coerceIn(48.dp, 56.dp)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(if (isWide) 24.dp else 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            // Bottom bar: 2 Fixed Shortcuts | Media Controls | 2 Fixed Shortcuts
+            val bottomBandH = (h - bezelBot).coerceAtLeast(58.dp)
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
                     .height(bottomBandH)
-                    .padding(bottom = 2.dp)
+                    .padding(horizontal = 42.dp)
             ) {
-                IconButton(onClick = onOpenMedia) {
-                    Icon(
-                        imageVector = Icons.Filled.MusicNote,
-                        contentDescription = "Müzik Oynatıcı",
-                        tint = Color.White.copy(alpha = 0.86f),
-                        modifier = Modifier.size(if (isWide) 26.dp else 22.dp)
-                    )
-                }
-                IconButton(onClick = onPrevTrack) {
-                    Icon(
-                        imageVector = Icons.Filled.SkipPrevious,
-                        contentDescription = "Önceki",
-                        tint = Color.White,
-                        modifier = Modifier.size(if (isWide) 32.dp else 26.dp)
-                    )
-                }
-                Surface(
-                    onClick = onPlayPause,
-                    shape = CircleShape,
-                    color = Color.Transparent,
-                    modifier = Modifier
-                        .size(playSize)
-                        .border(2.dp, accent.copy(alpha = 0.92f), CircleShape)
-                        .testTag("cluster_play_pause_button")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (uiState.isMediaPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = if (uiState.isMediaPlaying) "Duraklat" else "Oynat",
-                            tint = Color.White,
-                            modifier = Modifier.size(playSize * 0.56f)
-                        )
-                    }
-                }
-                IconButton(onClick = onNextTrack) {
-                    Icon(
-                        imageVector = Icons.Filled.SkipNext,
-                        contentDescription = "Sonraki",
-                        tint = Color.White,
-                        modifier = Modifier.size(if (isWide) 32.dp else 26.dp)
-                    )
-                }
-                IconButton(onClick = onOpenThemes) {
-                    Icon(
-                        imageVector = Icons.Filled.Palette,
-                        contentDescription = "Temalar",
-                        tint = accent.copy(alpha = 0.9f),
-                        modifier = Modifier.size(if (isWide) 26.dp else 22.dp)
-                    )
-                }
+                BottomShortcutMediaBar(
+                    uiState = uiState,
+                    accent = accent,
+                    musicAppPkg = musicAppPkg,
+                    onOpenMedia = onOpenMedia,
+                    onPrevTrack = onPrevTrack,
+                    onPlayPause = onPlayPause,
+                    onNextTrack = onNextTrack,
+                    onAssignShortcut = { idx -> pickingShortcutSlot = idx },
+                    onOpenMusicApp = {
+                        if (musicAppPkg.isNotBlank()) launchAppByPackage(context, musicAppPkg) else onOpenMedia()
+                    },
+                    onNotify = onNotify,
+                    playSize = (bottomBandH - 12.dp).coerceIn(48.dp, 54.dp)
+                )
             }
         }
     }
@@ -682,6 +639,17 @@ fun DigitalClusterDashboard(
             onMutate = onMutate,
             onOpenThemes = onOpenThemes,
             onDismiss = { showCustomizeDialog = false }
+        )
+    }
+
+    pickingShortcutSlot?.let { slotIdx ->
+        InstalledAppPickerDialog(
+            title = "Sabit Kısayol #${slotIdx + 1}",
+            onDismiss = { pickingShortcutSlot = null },
+            onSelect = { app ->
+                onSetFixedShortcut(slotIdx, app.packageName, app.label)
+                pickingShortcutSlot = null
+            }
         )
     }
 }
@@ -734,7 +702,6 @@ private fun DrawScope.drawDigitalClusterWings(geom: ClusterGeometry, accent: Col
     val midY = (top + bot) * 0.5f
     val shoulder = bw * 0.16f
 
-    // 1. Outer metallic cluster bezel
     val bezelPath = Path().apply {
         moveTo(left + shoulder, top)
         lineTo(right - shoulder, top)
@@ -754,20 +721,14 @@ private fun DrawScope.drawDigitalClusterWings(geom: ClusterGeometry, accent: Col
             0.5f to accent.copy(alpha = 0.24f),
             1f to accent.copy(alpha = 0.52f)
         ),
-        style = Stroke(
-            width = if (geom.isWide) 2.5.dp.toPx() else 1.8.dp.toPx(),
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round
-        )
+        style = Stroke(width = if (geom.isWide) 2.5.dp.toPx() else 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
     )
 
-    // 2. Symmetric beveled hexagonal wing frames wrapping EXACTLY around the left/right data boxes
     val cy = geom.wingMidY.toPx()
     val hh = geom.wingHalfH.toPx()
     val hw = geom.wingOuterW.toPx() * 0.5f
     val lCx = geom.leftWingCx.toPx()
     val rCx = geom.rightWingCx.toPx()
-
     val layers = if (geom.isWide) 6 else 4
     val step = if (geom.isWide) 4.5.dp.toPx() else 3.2.dp.toPx()
 
@@ -790,11 +751,7 @@ private fun DrawScope.drawDigitalClusterWings(geom: ClusterGeometry, accent: Col
             lineTo(lCx - curHw, cy - flatY)
             close()
         }
-        drawPath(
-            path = leftWing,
-            color = accent.copy(alpha = alpha),
-            style = Stroke(width = strokeW, join = StrokeJoin.Round)
-        )
+        drawPath(path = leftWing, color = accent.copy(alpha = alpha), style = Stroke(width = strokeW, join = StrokeJoin.Round))
 
         val rightWing = Path().apply {
             moveTo(rCx + curHw - chamferX, cy - curHh)
@@ -806,14 +763,9 @@ private fun DrawScope.drawDigitalClusterWings(geom: ClusterGeometry, accent: Col
             lineTo(rCx + curHw, cy - flatY)
             close()
         }
-        drawPath(
-            path = rightWing,
-            color = accent.copy(alpha = alpha),
-            style = Stroke(width = strokeW, join = StrokeJoin.Round)
-        )
+        drawPath(path = rightWing, color = accent.copy(alpha = alpha), style = Stroke(width = strokeW, join = StrokeJoin.Round))
     }
 
-    // Subtle top horizon highlight line
     drawLine(
         color = accent.copy(alpha = 0.28f),
         start = Offset(left + bw * 0.33f, top + 2.dp.toPx()),
@@ -821,15 +773,4 @@ private fun DrawScope.drawDigitalClusterWings(geom: ClusterGeometry, accent: Col
         strokeWidth = 2.dp.toPx(),
         cap = StrokeCap.Round
     )
-}
-
-private fun bearingToTurkishDir(deg: Int): String = when (((deg % 360) + 360) % 360) {
-    in 0..22, in 338..360 -> "K"
-    in 23..67 -> "KD"
-    in 68..112 -> "D"
-    in 113..157 -> "GD"
-    in 158..202 -> "G"
-    in 203..247 -> "GB"
-    in 248..292 -> "B"
-    else -> "KB"
 }

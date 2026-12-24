@@ -39,6 +39,11 @@ import com.example.system.MediaControlAction
 import com.example.system.MediaControllerHelper
 import com.example.system.MediaNotificationListener
 import com.example.system.NowPlayingInfo
+import com.example.system.ObdBluetoothManager
+import com.example.system.ObdDeviceOption
+import com.example.system.ObdTelemetry
+import com.example.system.RoadSpeedLimitInfo
+import com.example.system.RoadSpeedLimitService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,6 +62,7 @@ data class CockpitUiState(
     val isCheckingUpdates: Boolean = false,
     val updateStatusMessage: String = "Sürüm v1.0.0 • Hazır",
     val currentScreen: AppScreen = AppScreen.DASHBOARD,
+    val screenBackStack: List<AppScreen> = emptyList(),
     val customizeTab: CustomizeTab = CustomizeTab.TEMALAR,
     val currentTimeMillis: Long = System.currentTimeMillis(),
     val gpsTelemetry: GpsTelemetry = GpsTelemetry(),
@@ -87,6 +93,8 @@ data class CockpitUiState(
     val showBootSplash: Boolean = false,
     val isConfigLoaded: Boolean = false,
     val showScreensaver: Boolean = false,
+    val obdTelemetry: ObdTelemetry = ObdTelemetry(),
+    val roadSpeedLimit: RoadSpeedLimitInfo = RoadSpeedLimitInfo(90, "DEVLET YOLU", false),
     val snackbarMessage: String? = null
 ) {
     val allPresets: List<ThemePreset>
@@ -101,11 +109,13 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     private val gpsTracker = GpsSpeedTracker(application)
     private val mediaHelper = MediaControllerHelper(application)
     private val localPlayer = LocalAudioPlayer(application)
+    private val obdManager = ObdBluetoothManager(application, viewModelScope)
     private var localNowPlaying: NowPlayingInfo? = null
     private var externalNowPlaying: NowPlayingInfo = NowPlayingInfo()
     private var lastAppUpdateCheckElapsedMs: Long = 0L
     private var lastTripLat: Double? = null
     private var lastTripLon: Double? = null
+    private var lastSpeedWarningElapsedMs: Long = 0L
 
     private companion object {
         const val UPDATE_CHECK_RESUME_INTERVAL_MS = 10L * 60L * 1000L
@@ -122,6 +132,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     val uiState: StateFlow<CockpitUiState> = _uiState.asStateFlow()
 
     init {
+        RoadSpeedLimitService.initPersistentCache(application)
         localPlayer.setOnCompletionListener {
             playNextLocalOrSystem()
         }
@@ -146,6 +157,9 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             if (savedConfig.gpsSpeedEnabled && gpsTracker.hasLocationPermission()) {
                 startGpsInternal()
             }
+            if (savedConfig.obdAutoConnect && savedConfig.obdDeviceAddress.isNotBlank() && obdManager.hasBluetoothPermission()) {
+                obdManager.connect(savedConfig.obdDeviceAddress, savedConfig.obdDeviceName.ifBlank { "OBD-II" })
+            }
 
             val isDefault = DefaultLauncherHelper.isDefaultLauncher(getApplication())
             _uiState.update {
@@ -153,7 +167,17 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                     isDefaultLauncher = isDefault,
                     showDefaultLauncherPrompt = !isDefault,
                     showBootSplash = savedConfig.bootSplashEnabled,
-                    isConfigLoaded = true
+                    isConfigLoaded = true,
+                    roadSpeedLimit = RoadSpeedLimitInfo(
+                        limitKmh = savedConfig.speedLimitFallbackKmh,
+                        roadLabel = if (RoadSpeedLimitService.isNetworkAvailable(getApplication())) {
+                            defaultRoadLabelForLimit(savedConfig.speedLimitFallbackKmh)
+                        } else {
+                            "OFFLINE"
+                        },
+                        isFromLiveMap = false,
+                        isOfflineFallback = !RoadSpeedLimitService.isNetworkAvailable(getApplication())
+                    )
                 )
             }
             MediaNotificationListener.setPreferredPackage(getApplication(), savedConfig.defaultMusicAppPackage)
@@ -162,11 +186,28 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             checkAppUpdate(silent = true)
         }
 
+        // Observe live OBD-II Bluetooth telemetry
+        viewModelScope.launch {
+            obdManager.telemetry.collect { obd ->
+                _uiState.update { it.copy(obdTelemetry = obd) }
+            }
+        }
+
         // Observe live MediaSession track metadata from active music apps (Spotify, YouTube Music, etc.)
         viewModelScope.launch {
             MediaNotificationListener.nowPlaying.collect { info ->
                 externalNowPlaying = info
                 syncNowPlayingState()
+            }
+        }
+
+        // Lightweight foreground media session poll (2s) for car head units where NotificationListener callbacks drop
+        viewModelScope.launch {
+            while (true) {
+                delay(2000L)
+                if (_uiState.value.hasMediaListenerAccess) {
+                    MediaNotificationListener.refresh(getApplication(), _uiState.value.config.defaultMusicAppPackage)
+                }
             }
         }
 
@@ -250,20 +291,73 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
 
     override fun onCleared() {
         gpsTracker.stop()
+        obdManager.disconnect()
         localPlayer.release()
         super.onCleared()
     }
 
+    private fun pushScreen(
+        state: CockpitUiState,
+        target: AppScreen,
+        customizeTab: CustomizeTab? = null,
+        updateBrowserUrl: Boolean = false,
+        browserUrl: String? = null
+    ): CockpitUiState {
+        val nextTab = customizeTab ?: state.customizeTab
+        val nextUrl = if (updateBrowserUrl) browserUrl else state.browserInitialUrl
+        if (target == AppScreen.DASHBOARD) {
+            return state.copy(
+                currentScreen = AppScreen.DASHBOARD,
+                screenBackStack = emptyList(),
+                customizeTab = nextTab,
+                browserInitialUrl = nextUrl,
+                isEditMode = false,
+                isFocusMode = false
+            )
+        }
+        if (target == state.currentScreen) {
+            return state.copy(
+                customizeTab = nextTab,
+                browserInitialUrl = nextUrl,
+                isEditMode = false
+            )
+        }
+        val nextStack = (state.screenBackStack + state.currentScreen)
+            .let { if (it.size > 20) it.takeLast(20) else it }
+        return state.copy(
+            currentScreen = target,
+            screenBackStack = nextStack,
+            customizeTab = nextTab,
+            browserInitialUrl = nextUrl,
+            isEditMode = false
+        )
+    }
+
     fun navigateTo(screen: AppScreen) {
-        _uiState.update { it.copy(currentScreen = screen, isEditMode = false) }
+        _uiState.update { state -> pushScreen(state, screen) }
     }
 
     fun navigateBack() {
         _uiState.update { state ->
             when {
+                state.showScreensaver -> state.copy(showScreensaver = false)
+                state.showBootSplash -> state.copy(showBootSplash = false)
                 state.isEditMode -> state.copy(isEditMode = false)
-                state.currentScreen == AppScreen.DASHBOARD -> state
-                else -> state.copy(currentScreen = AppScreen.DASHBOARD)
+                state.currentScreen == AppScreen.DASHBOARD && state.isFocusMode -> state.copy(isFocusMode = false)
+                state.screenBackStack.isNotEmpty() -> {
+                    val prev = state.screenBackStack.last()
+                    state.copy(
+                        currentScreen = prev,
+                        screenBackStack = state.screenBackStack.dropLast(1),
+                        isEditMode = false
+                    )
+                }
+                state.currentScreen != AppScreen.DASHBOARD -> state.copy(
+                    currentScreen = AppScreen.DASHBOARD,
+                    screenBackStack = emptyList(),
+                    isEditMode = false
+                )
+                else -> state
             }
         }
     }
@@ -273,7 +367,9 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun openCustomizeAt(tab: CustomizeTab) {
-        _uiState.update { it.copy(currentScreen = AppScreen.CUSTOMIZE, customizeTab = tab, isEditMode = false) }
+        _uiState.update { state ->
+            pushScreen(state, AppScreen.CUSTOMIZE, customizeTab = tab)
+        }
     }
 
     fun consumeSnackbar() {
@@ -318,14 +414,18 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     private fun syncNowPlayingState() {
         val hasAccess = MediaNotificationListener.isNotificationAccessEnabled(getApplication())
         val state = _uiState.value
-        val usingLocal = state.currentTrackIndex >= 0 && state.playlist.isNotEmpty()
+        val localActive = state.currentTrackIndex >= 0 && state.playlist.isNotEmpty()
+        val localPlaying = localActive && localPlayer.isPlaying()
+        val extPlaying = hasAccess && externalNowPlaying.isPlaying && externalNowPlaying.hasTrackInfo
+        // If YouTube Music / Spotify / BT starts playing, it immediately takes priority over a paused local track!
+        val usingLocal = localPlaying || (localActive && !extPlaying && !externalNowPlaying.hasTrackInfo)
         val effective = when {
             usingLocal -> (localNowPlaying ?: NowPlayingInfo(
                 hasAccess = hasAccess,
                 isLocalSource = true,
                 appLabel = "AKCA CAR",
                 title = state.playlist.getOrNull(state.currentTrackIndex)?.title.orEmpty(),
-                isPlaying = localPlayer.isPlaying(),
+                isPlaying = localPlaying,
                 durationMs = localPlayer.durationMs().toLong(),
                 positionMs = localPlayer.currentPositionMs().toLong()
             ))
@@ -335,11 +435,68 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             it.copy(
                 hasMediaListenerAccess = hasAccess,
                 nowPlaying = effective,
-                isMediaPlaying = if (usingLocal) localPlayer.isPlaying()
+                isMediaPlaying = if (usingLocal) localPlaying
                 else if (hasAccess && externalNowPlaying.hasTrackInfo) externalNowPlaying.isPlaying
                 else it.isMediaPlaying
             )
         }
+    }
+
+    private fun scheduleMediaRefreshBurst() {
+        viewModelScope.launch {
+            val pkg = _uiState.value.config.defaultMusicAppPackage
+            for (waitMs in listOf(300L, 650L, 950L)) {
+                delay(waitMs)
+                MediaNotificationListener.refresh(getApplication(), pkg)
+            }
+        }
+    }
+
+    fun listPairedObdDevices(): List<ObdDeviceOption> = obdManager.listPairedDevices()
+
+    fun hasBluetoothPermission(): Boolean = obdManager.hasBluetoothPermission()
+
+    fun connectObd(address: String, name: String) {
+        updateConfig { it.copy(obdDeviceAddress = address, obdDeviceName = name) }
+        obdManager.connect(address, name)
+    }
+
+    fun disconnectObd() {
+        obdManager.disconnect()
+        showMessage("OBD-II bağlantısı kesildi")
+    }
+
+    fun setFixedQuickShortcut(slotIndex: Int, packageName: String, label: String) {
+        val idx = slotIndex.coerceIn(0, 3)
+        updateConfig { cfg ->
+            val current = cfg.fixedQuickShortcuts.toMutableList()
+            while (current.size < 4) {
+                current.add(DockSlotConfig(id = "fixed_empty_${current.size}", customLabel = ""))
+            }
+            current[idx] = DockSlotConfig.forExternalApp(packageName, label)
+            cfg.copy(fixedQuickShortcuts = current.take(4))
+        }
+        showMessage("$label sabit kısayola eklendi")
+    }
+
+    fun clearFixedQuickShortcut(slotIndex: Int) {
+        val idx = slotIndex.coerceIn(0, 3)
+        updateConfig { cfg ->
+            val current = cfg.fixedQuickShortcuts.toMutableList()
+            while (current.size < 4) {
+                current.add(DockSlotConfig(id = "fixed_empty_${current.size}", customLabel = ""))
+            }
+            current[idx] = DockSlotConfig(id = "fixed_empty_$idx", customLabel = "")
+            cfg.copy(fixedQuickShortcuts = current.take(4))
+        }
+    }
+
+    private fun defaultRoadLabelForLimit(limit: Int): String = when {
+        limit >= 120 -> "OTOYOL"
+        limit >= 100 -> "BÖLÜNMÜŞ YOL"
+        limit >= 80 -> "DEVLET YOLU"
+        limit >= 65 -> "BAĞLANTI YOLU"
+        else -> "ŞEHİR İÇİ"
     }
 
     fun toggleFocusMode() {
@@ -735,11 +892,12 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         val customUrl = slot.webUrl.trim().takeIf {
             target == AppScreen.BROWSER && it.isNotEmpty()
         }
-        _uiState.update {
-            it.copy(
-                currentScreen = target,
-                isEditMode = false,
-                browserInitialUrl = if (target == AppScreen.BROWSER) customUrl else it.browserInitialUrl
+        _uiState.update { state ->
+            pushScreen(
+                state = state,
+                target = target,
+                updateBrowserUrl = target == AppScreen.BROWSER,
+                browserUrl = customUrl
             )
         }
     }
@@ -752,7 +910,9 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             DockAppId.MUSIC -> navigateTo(AppScreen.MEDIA)
             DockAppId.PHONE -> navigateTo(AppScreen.PHONE)
             DockAppId.MESSAGES -> navigateTo(AppScreen.MESSAGES)
-            DockAppId.BROWSER -> _uiState.update { it.copy(currentScreen = AppScreen.BROWSER, isEditMode = false, browserInitialUrl = null) }
+            DockAppId.BROWSER -> _uiState.update { state ->
+                pushScreen(state, AppScreen.BROWSER, updateBrowserUrl = true, browserUrl = null)
+            }
             DockAppId.THEMES -> navigateTo(AppScreen.THEMES)
             DockAppId.SETTINGS -> navigateTo(AppScreen.CUSTOMIZE)
             DockAppId.STUDIO -> navigateTo(AppScreen.CUSTOMIZE)
@@ -914,13 +1074,14 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                 mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, targetPkg)
                 _uiState.update { it.copy(isMediaPlaying = !it.isMediaPlaying) }
             }
+            scheduleMediaRefreshBurst()
         }
     }
 
     private fun playNextLocalOrSystem() {
         val list = _uiState.value.playlist
         val cur = _uiState.value.currentTrackIndex
-        if (cur >= 0 && list.isNotEmpty()) {
+        if (cur >= 0 && list.isNotEmpty() && localPlayer.isPlaying()) {
             val nextIdx = (cur + 1) % list.size
             selectTrackAt(nextIdx)
         } else {
@@ -933,6 +1094,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             if (!handled) {
                 mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, targetPkg)
             }
+            scheduleMediaRefreshBurst()
         }
     }
 
@@ -943,7 +1105,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     fun previousTrack() {
         val list = _uiState.value.playlist
         val cur = _uiState.value.currentTrackIndex
-        if (cur >= 0 && list.isNotEmpty()) {
+        if (cur >= 0 && list.isNotEmpty() && localPlayer.isPlaying()) {
             val prevIdx = if (cur - 1 < 0) list.lastIndex else cur - 1
             selectTrackAt(prevIdx)
         } else {
@@ -956,6 +1118,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             if (!handled) {
                 mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS, targetPkg)
             }
+            scheduleMediaRefreshBurst()
         }
     }
 
@@ -1014,13 +1177,42 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                 lastTripLat = telemetry.latitude
                 lastTripLon = telemetry.longitude
             }
-            val currentKmh = if (telemetry.hasFix) telemetry.speedMps * 3.6f else 0f
+            val currentKmhRaw = if (telemetry.hasFix) telemetry.speedMps * 3.6f else 0f
+            val cfg = _uiState.value.config
+            val currentKmh = cfg.applySpeedOffset(currentKmhRaw)
             _uiState.update { state ->
                 state.copy(
                     gpsTelemetry = telemetry,
                     tripDistanceMeters = state.tripDistanceMeters + addedDist,
                     maxSpeedKmh = maxOf(state.maxSpeedKmh, currentKmh)
                 )
+            }
+            if (telemetry.hasFix && cfg.speedLimitEnabled) {
+                val activeBearing = if (currentKmhRaw >= 8f) telemetry.bearingDegrees else null
+                viewModelScope.launch {
+                    val info = RoadSpeedLimitService.resolveSpeedLimit(
+                        context = getApplication(),
+                        lat = telemetry.latitude,
+                        lon = telemetry.longitude,
+                        fallbackKmh = cfg.speedLimitFallbackKmh,
+                        bearingDegrees = activeBearing
+                    )
+                    if (info != null) {
+                        _uiState.update { it.copy(roadSpeedLimit = info) }
+                    }
+                }
+            }
+            // Optional sound beep on overspeed (rate-limited every 6s)
+            if (cfg.speedLimitEnabled && cfg.speedLimitSoundAlert && telemetry.hasFix) {
+                val limit = _uiState.value.roadSpeedLimit.limitKmh.takeIf { it > 0 } ?: cfg.speedLimitFallbackKmh
+                val nowMs = SystemClock.elapsedRealtime()
+                if (currentKmh > limit + cfg.speedLimitToleranceKmh && nowMs - lastSpeedWarningElapsedMs > 6000L) {
+                    lastSpeedWarningElapsedMs = nowMs
+                    runCatching {
+                        val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 60)
+                        tg.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 220)
+                    }
+                }
             }
         }
     }

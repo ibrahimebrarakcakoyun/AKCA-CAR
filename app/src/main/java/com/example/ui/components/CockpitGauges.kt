@@ -93,8 +93,6 @@ import com.example.ui.screens.rememberInstalledAppIcon
 import com.example.ui.theme.LocalCockpitTokens
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusGreen
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -158,19 +156,11 @@ fun ClockDateWidget(
     onLongClick: (() -> Unit)? = null
 ) {
     val tokens = LocalCockpitTokens.current
-    val timePattern = when {
-        config.clock24h && config.showSeconds -> "HH:mm:ss"
-        config.clock24h -> "HH:mm"
-        config.showSeconds -> "hh:mm:ss a"
-        else -> "hh:mm a"
-    }
-    val timeStr = remember(currentTimeMillis / 1000, timePattern) {
-        SimpleDateFormat(timePattern, trLocale).format(Date(currentTimeMillis))
+    val timeStr = remember(currentTimeMillis / 1000, config.clock24h, config.showSeconds) {
+        formatClockTime(currentTimeMillis, config.clock24h, config.showSeconds)
     }
     val dateStr = remember(currentTimeMillis / 60000) {
-        SimpleDateFormat("EEEE, d MMMM", trLocale)
-            .format(Date(currentTimeMillis))
-            .replaceFirstChar { it.titlecase(trLocale) }
+        formatTurkishDate(currentTimeMillis, "EEEE, d MMMM")
     }
 
     CockpitCard(modifier = modifier.fillMaxWidth(), onLongClick = onLongClick) {
@@ -229,21 +219,25 @@ fun SpeedGaugeWidget(
     gps: GpsTelemetry,
     onRequestGps: () -> Unit,
     modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    effectiveLimitKmh: Int? = null,
+    isOverspeed: Boolean = false,
+    overrideSpeedKmh: Float? = null
 ) {
     val tokens = LocalCockpitTokens.current
     val isPreview = config.previewSpeedMode
-    val rawSpeedKmh = if (isPreview) {
-        config.previewSpeedKmh.toFloat()
-    } else if (gps.hasFix) {
-        gps.speedMps * 3.6f
-    } else {
-        0f
+    val rawSpeedKmh = when {
+        isPreview -> config.previewSpeedKmh.toFloat()
+        overrideSpeedKmh != null -> overrideSpeedKmh
+        gps.hasFix -> gps.speedMps * 3.6f
+        else -> 0f
     }
+    val hasSpeedSource = isPreview || overrideSpeedKmh != null || gps.hasFix
+    val calibratedKmh = config.applySpeedOffset(rawSpeedKmh)
     val displaySpeed = if (config.speedUnit == SpeedUnit.KMH) {
-        rawSpeedKmh
+        calibratedKmh
     } else {
-        rawSpeedKmh * 0.621371f
+        calibratedKmh * 0.621371f
     }
     val animatedSpeed by animateFloatAsState(
         targetValue = displaySpeed,
@@ -252,7 +246,7 @@ fun SpeedGaugeWidget(
     )
     val maxGauge = if (config.speedUnit == SpeedUnit.KMH) 220f else 140f
     val fraction = (animatedSpeed / maxGauge).coerceIn(0f, 1f)
-    val speedLabel = if (!isPreview && !gps.hasFix) "--" else animatedSpeed.roundToInt().toString()
+    val speedLabel = if (!hasSpeedSource) "--" else animatedSpeed.roundToInt().toString()
 
     CockpitCard(
         modifier = modifier
@@ -298,11 +292,24 @@ fun SpeedGaugeWidget(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Text(
-                    text = config.speedUnit.label.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = tokens.primary
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = config.speedUnit.label.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.primary
+                    )
+                    if (config.speedLimitEnabled && effectiveLimitKmh != null) {
+                        SpeedLimitSignBadge(
+                            limitKmh = effectiveLimitKmh,
+                            roadLabel = "",
+                            isOverspeed = isOverspeed,
+                            sizeDp = 36.dp
+                        )
+                    }
+                }
             }
 
             BoxWithConstraints(
@@ -491,7 +498,7 @@ fun SpeedGaugeWidget(
                 }
             }
 
-            if (!gps.hasFix && !isPreview) {
+            if (!hasSpeedSource) {
                 Text(
                     text = if (gps.hasPermission) "Açık alanda bekleniyor" else "Canlı GPS için dokunun",
                     style = MaterialTheme.typography.labelSmall,

@@ -89,6 +89,9 @@ fun ThemesGalleryScreen(
     var importText by remember { mutableStateOf("") }
     var exportedCode by remember { mutableStateOf<String?>(null) }
 
+    var selectedFamily by remember { mutableStateOf<BuiltInCatalog.ThemeFamily?>(null) }
+    val families = remember(uiState.allPresets) { BuiltInCatalog.groupIntoFamilies(uiState.allPresets) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -126,7 +129,7 @@ fun ThemesGalleryScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "${uiState.allPresets.size} hazır kokpit teması • Tümü açık",
+                    text = "${families.size} tema ailesi • ${uiState.allPresets.size} varyasyon",
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.muted
                 )
@@ -157,17 +160,26 @@ fun ThemesGalleryScreen(
         }
 
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 180.dp),
+            columns = GridCells.Adaptive(minSize = 210.dp),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.weight(1f)
         ) {
-            items(uiState.allPresets, key = { it.id }) { preset ->
-                ThemePreviewCard(
-                    preset = preset,
-                    isSelected = uiState.config.activePresetId == preset.id,
-                    onClick = { onSelectPreset(preset) }
+            items(families, key = { it.id }) { family ->
+                val isFamilyActive = family.presets.any { it.id == uiState.config.activePresetId }
+                val activeChild = family.presets.firstOrNull { it.id == uiState.config.activePresetId }
+                ThemeFamilyCard(
+                    family = family,
+                    activePreset = activeChild,
+                    isSelected = isFamilyActive,
+                    onClick = {
+                        if (family.presets.size == 1) {
+                            onSelectPreset(family.presets.first())
+                        } else {
+                            selectedFamily = family
+                        }
+                    }
                 )
             }
 
@@ -347,6 +359,247 @@ fun ThemesGalleryScreen(
                 TextButton(onClick = { showImportDialog = false }) { Text("İptal") }
             }
         )
+    }
+    selectedFamily?.let { family ->
+        ThemeFamilyPickerDialog(
+            family = family,
+            activePresetId = uiState.config.activePresetId,
+            onSelect = { preset ->
+                onSelectPreset(preset)
+                selectedFamily = null
+            },
+            onDismiss = { selectedFamily = null }
+        )
+    }
+}
+
+@Composable
+fun ThemeFamilyPickerDialog(
+    family: BuiltInCatalog.ThemeFamily,
+    activePresetId: String,
+    onSelect: (ThemePreset) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val tokens = LocalCockpitTokens.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(family.title, fontWeight = FontWeight.Bold)
+                    family.badge?.let { badge ->
+                        Surface(shape = RoundedCornerShape(50), color = tokens.primary) {
+                            Text(
+                                text = badge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "${family.presets.size} varyasyon • Seçmek için dokunun",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.muted
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                family.presets.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pair.forEach { preset ->
+                            Box(modifier = Modifier.weight(1f)) {
+                                ThemePreviewCard(
+                                    preset = preset,
+                                    isSelected = preset.id == activePresetId,
+                                    onClick = { onSelect(preset) }
+                                )
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Kapat") }
+        }
+    )
+}
+
+@Composable
+private fun ThemeFamilyCard(
+    family: BuiltInCatalog.ThemeFamily,
+    activePreset: ThemePreset?,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    val tokens = LocalCockpitTokens.current
+    val cover = activePreset ?: family.presets.first()
+    val primary = Color(cover.primaryHex)
+    val secondary = Color(cover.secondaryHex)
+    val bg = Color(cover.backgroundHex)
+    val surf = Color(cover.surfaceHex)
+    val wp = BuiltInCatalog.wallpaperDrawable(cover.wallpaperId)
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .testTag("theme_family_${family.id}"),
+        shape = RoundedCornerShape(18.dp),
+        color = tokens.surface.copy(alpha = 0.88f),
+        border = BorderStroke(
+            width = if (isSelected) 2.dp else 1.dp,
+            color = if (isSelected) tokens.primary else tokens.muted.copy(alpha = 0.25f)
+        )
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(106.dp)
+                    .background(bg)
+            ) {
+                if (wp != null) {
+                    Image(
+                        painter = painterResource(wp),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.align(Alignment.CenterStart),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(surf.copy(alpha = 0.84f))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(42.dp)
+                                    .height(7.dp)
+                                    .clip(CircleShape)
+                                    .background(primary)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(28.dp)
+                                    .height(5.dp)
+                                    .clip(CircleShape)
+                                    .background(secondary)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.align(Alignment.TopStart),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        family.badge?.let { badge ->
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = tokens.primary
+                            ) {
+                                Text(
+                                    text = badge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color.Black.copy(alpha = 0.62f),
+                            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.2f))
+                        ) {
+                            Text(
+                                text = "${family.presets.size} varyasyon",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    if (isSelected) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = tokens.primary,
+                            modifier = Modifier.align(Alignment.TopEnd)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(11.dp))
+                                Text("AKTİF", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = family.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tokens.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (activePreset != null) "Aktif: ${activePreset.name}" else family.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (activePreset != null) tokens.primary else tokens.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    family.presets.take(6).forEach { variant ->
+                        Box(
+                            modifier = Modifier
+                                .size(15.dp)
+                                .clip(CircleShape)
+                                .background(Color(variant.primaryHex))
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

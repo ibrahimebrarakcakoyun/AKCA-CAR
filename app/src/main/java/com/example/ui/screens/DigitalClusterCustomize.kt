@@ -38,6 +38,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -434,8 +435,45 @@ private fun DigitalClusterCustomizeContent(
         }
     }
 
+    if (config.clusterCenterMode == ClusterCenterMode.CUSTOM_TEXT) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "2 Satırlı Orta Yazı (Geniş Font)",
+                style = MaterialTheme.typography.labelLarge,
+                color = labelColor
+            )
+            OutlinedTextField(
+                value = config.clusterTextLine1,
+                onValueChange = { v -> onMutate { it.copy(clusterTextLine1 = v.take(16)) } },
+                label = { Text("Üst Satır") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = config.clusterTextLine2,
+                onValueChange = { v -> onMutate { it.copy(clusterTextLine2 = v.take(16)) } },
+                label = { Text("Alt Satır") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Yazı Boyutu", style = MaterialTheme.typography.bodyMedium, color = labelColor)
+                Text("${(config.clusterTextScale * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall, color = activeAccent)
+            }
+            Slider(
+                value = config.clusterTextScale,
+                onValueChange = { v -> onMutate { it.copy(clusterTextScale = v) } },
+                valueRange = 0.6f..1.5f
+            )
+        }
+    }
+
     if (config.clusterCenterMode == ClusterCenterMode.BRAND_LOGO ||
-        config.clusterCenterMode == ClusterCenterMode.CUSTOM_LOGO
+        config.clusterCenterMode == ClusterCenterMode.CUSTOM_LOGO ||
+        config.clusterCenterMode == ClusterCenterMode.CUSTOM_TEXT
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(

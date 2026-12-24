@@ -97,15 +97,18 @@ import com.example.ui.components.CockpitDock
 import com.example.ui.components.CompassAltitudeWidget
 import com.example.ui.components.MediaControlWidget
 import com.example.ui.components.NotesPreviewWidget
+import com.example.ui.components.OverspeedWarningBanner
 import com.example.ui.components.QuickShortcutsWidget
 import com.example.ui.components.SpeedGaugeWidget
+import com.example.ui.components.SpeedLimitSignBadge
 import com.example.ui.components.VehicleStatusWidget
+import com.example.ui.components.formatClockTime
+import com.example.ui.components.formatTurkishDate
+import com.example.ui.components.resolveDashboardTelemetry
 import com.example.ui.theme.LocalCockpitTokens
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusGreen
 import com.example.viewmodel.CockpitUiState
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -114,8 +117,6 @@ enum class ResolvedLayout(val label: String) {
     SPLIT("Bölünmüş"),
     COMPACT("Dikey")
 }
-
-private val trDashLocale: Locale = Locale.forLanguageTag("tr-TR")
 
 @Composable
 fun CockpitWallpaperBackground(
@@ -225,40 +226,159 @@ fun DashboardScreen(
     onTempChange: (Float, Float) -> Unit,
     onFanChange: (Int) -> Unit,
     onToggleAc: () -> Unit,
-    onResetTrip: () -> Unit = {}
+    onResetTrip: () -> Unit = {},
+    onSetFixedShortcut: (Int, String, String) -> Unit = { _, _, _ -> },
+    onClearFixedShortcut: (Int) -> Unit = {},
+    onConnectObd: (String, String) -> Unit = { _, _ -> },
+    onDisconnectObd: () -> Unit = {},
+    onListPairedObd: () -> List<com.example.system.ObdDeviceOption> = { emptyList() }
 ) {
     val config = uiState.config
     val tokens = LocalCockpitTokens.current
-    if (config.activePresetId == "digital_cluster" && !uiState.isEditMode) {
-        DigitalClusterDashboard(
-            uiState = uiState,
-            onRequestGps = onRequestGps,
-            onOpenApps = onOpenApps,
-            onOpenSettings = onOpenCustomize,
-            onOpenThemes = onOpenThemes,
-            onOpenMedia = onOpenMedia,
-            onPlayPause = onPlayPause,
-            onPrevTrack = onPrevTrack,
-            onNextTrack = onNextTrack,
-            onCycleDimmer = {
-                val nextDim = when {
-                    config.nightDimmer < 0.1f -> 0.28f
-                    config.nightDimmer < 0.4f -> 0.55f
-                    else -> 0f
-                }
-                onMutate { it.copy(nightDimmer = nextDim) }
-            },
-            onResetTrip = onResetTrip,
-            onAccent = { hex ->
-                onMutate { it.copy(useCustomColors = true, customPrimaryHex = hex) }
-            },
-            onMutate = onMutate
-        )
-        return
+    if (!uiState.isEditMode) {
+        val presetId = config.activePresetId
+        when {
+            presetId == "digital_cluster" || presetId.startsWith("cluster_") -> {
+                DigitalClusterDashboard(
+                    uiState = uiState,
+                    onRequestGps = onRequestGps,
+                    onOpenApps = onOpenApps,
+                    onOpenSettings = onOpenCustomize,
+                    onOpenThemes = onOpenThemes,
+                    onOpenMedia = onOpenMedia,
+                    onPlayPause = onPlayPause,
+                    onPrevTrack = onPrevTrack,
+                    onNextTrack = onNextTrack,
+                    onCycleDimmer = {
+                        val nextDim = when {
+                            config.nightDimmer < 0.1f -> 0.28f
+                            config.nightDimmer < 0.4f -> 0.55f
+                            else -> 0f
+                        }
+                        onMutate { it.copy(nightDimmer = nextDim) }
+                    },
+                    onResetTrip = onResetTrip,
+                    onAccent = { hex ->
+                        onMutate { it.copy(useCustomColors = true, customPrimaryHex = hex) }
+                    },
+                    onMutate = onMutate,
+                    onSetFixedShortcut = onSetFixedShortcut
+                )
+                return
+            }
+            presetId.startsWith("analog_") -> {
+                AnalogTwinDashboard(
+                    uiState = uiState,
+                    onRequestGps = onRequestGps,
+                    onOpenApps = onOpenApps,
+                    onOpenSettings = onOpenCustomize,
+                    onOpenThemes = onOpenThemes,
+                    onOpenMedia = onOpenMedia,
+                    onPlayPause = onPlayPause,
+                    onPrevTrack = onPrevTrack,
+                    onNextTrack = onNextTrack,
+                    onSetFixedShortcut = onSetFixedShortcut,
+                    onConnectObd = onConnectObd,
+                    onDisconnectObd = onDisconnectObd,
+                    onListPairedObd = onListPairedObd,
+                    onMutate = onMutate,
+                    onNotify = {}
+                )
+                return
+            }
+            presetId == "digital_hud" || presetId.startsWith("hud_") -> {
+                DigitalHudDashboard(
+                    uiState = uiState,
+                    onRequestGps = onRequestGps,
+                    onOpenApps = onOpenApps,
+                    onOpenSettings = onOpenCustomize,
+                    onOpenThemes = onOpenThemes,
+                    onOpenMedia = onOpenMedia,
+                    onPlayPause = onPlayPause,
+                    onPrevTrack = onPrevTrack,
+                    onNextTrack = onNextTrack,
+                    onSetFixedShortcut = onSetFixedShortcut,
+                    onConnectObd = onConnectObd,
+                    onDisconnectObd = onDisconnectObd,
+                    onListPairedObd = onListPairedObd,
+                    onMutate = onMutate,
+                    onNotify = {}
+                )
+                return
+            }
+            presetId.startsWith("zen_") -> {
+                ZenMinimalDashboard(
+                    uiState = uiState,
+                    onRequestGps = onRequestGps,
+                    onOpenApps = onOpenApps,
+                    onOpenSettings = onOpenCustomize,
+                    onOpenThemes = onOpenThemes,
+                    onOpenMedia = onOpenMedia,
+                    onPlayPause = onPlayPause,
+                    onPrevTrack = onPrevTrack,
+                    onNextTrack = onNextTrack,
+                    onResetTrip = onResetTrip,
+                    onSetFixedShortcut = onSetFixedShortcut,
+                    onConnectObd = onConnectObd,
+                    onDisconnectObd = onDisconnectObd,
+                    onListPairedObd = onListPairedObd,
+                    onMutate = onMutate,
+                    onNotify = {}
+                )
+                return
+            }
+            presetId.startsWith("synth_") -> {
+                RetroSynthDashboard(
+                    uiState = uiState,
+                    onRequestGps = onRequestGps,
+                    onOpenApps = onOpenApps,
+                    onOpenSettings = onOpenCustomize,
+                    onOpenThemes = onOpenThemes,
+                    onOpenMedia = onOpenMedia,
+                    onPlayPause = onPlayPause,
+                    onPrevTrack = onPrevTrack,
+                    onNextTrack = onNextTrack,
+                    onSetFixedShortcut = onSetFixedShortcut,
+                    onConnectObd = onConnectObd,
+                    onDisconnectObd = onDisconnectObd,
+                    onListPairedObd = onListPairedObd,
+                    onMutate = onMutate,
+                    onNotify = {}
+                )
+                return
+            }
+            presetId.startsWith("rally_") -> {
+                RallyChronoDashboard(
+                    uiState = uiState,
+                    onRequestGps = onRequestGps,
+                    onOpenApps = onOpenApps,
+                    onOpenSettings = onOpenCustomize,
+                    onOpenThemes = onOpenThemes,
+                    onOpenMedia = onOpenMedia,
+                    onPlayPause = onPlayPause,
+                    onPrevTrack = onPrevTrack,
+                    onNextTrack = onNextTrack,
+                    onResetTrip = onResetTrip,
+                    onSetFixedShortcut = onSetFixedShortcut,
+                    onConnectObd = onConnectObd,
+                    onDisconnectObd = onDisconnectObd,
+                    onListPairedObd = onListPairedObd,
+                    onMutate = onMutate,
+                    onNotify = {}
+                )
+                return
+            }
+        }
     }
     val haptics = LocalHapticFeedback.current
     val activePresetName = uiState.allPresets.firstOrNull { it.id == config.activePresetId }?.name
         ?: "Özel Tema"
+
+    val telemetry = resolveDashboardTelemetry(uiState)
+    val obdSpeedKmh = telemetry.obdSpeedKmh
+    val effectiveLimitKmh = telemetry.limitKmh
+    val isOverspeed = telemetry.isOverspeed
+    val signRoadLabel = telemetry.roadLabel
 
     val orderedWidgets = config.widgetOrder.filter { it in config.enabledWidgets }
     val disabledWidgets = WidgetId.entries.filter { it !in config.enabledWidgets }
@@ -308,7 +428,10 @@ fun DashboardScreen(
                         gps = uiState.gpsTelemetry,
                         onRequestGps = onRequestGps,
                         modifier = Modifier.fillMaxSize(),
-                        onLongClick = if (isEdit) null else ({ openInline(InlineEditTarget.SPEED) })
+                        onLongClick = if (isEdit) null else ({ openInline(InlineEditTarget.SPEED) }),
+                        effectiveLimitKmh = effectiveLimitKmh,
+                        isOverspeed = isOverspeed,
+                        overrideSpeedKmh = obdSpeedKmh
                     )
                     WidgetId.MEDIA -> MediaControlWidget(
                         isPlaying = uiState.isMediaPlaying,
@@ -392,6 +515,17 @@ fun DashboardScreen(
                     onLongClickBrand = if (isEdit) null else ({ openInline(InlineEditTarget.GREETING) })
                 )
 
+                if (isOverspeed) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        OverspeedWarningBanner()
+                    }
+                }
+
                 if (uiState.isDownloadingAppUpdate || uiState.isInstallingAppUpdate) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -453,7 +587,11 @@ fun DashboardScreen(
                             onPlayPause = onPlayPause,
                             onPrevTrack = onPrevTrack,
                             onNextTrack = onNextTrack,
-                            onExitFocus = onToggleFocusMode
+                            onExitFocus = onToggleFocusMode,
+                            effectiveLimitKmh = effectiveLimitKmh,
+                            signRoadLabel = signRoadLabel,
+                            isOverspeed = isOverspeed,
+                            overrideSpeedKmh = obdSpeedKmh
                         )
                     } else {
                         val hasHeroPair = config.unifiedHeroStage &&
@@ -480,7 +618,11 @@ fun DashboardScreen(
                                         modifier = Modifier.fillMaxSize(),
                                         onLongClickGreeting = if (isEdit) null else ({ openInline(InlineEditTarget.GREETING) }),
                                         onLongClickClock = if (isEdit) null else ({ openInline(InlineEditTarget.CLOCK) }),
-                                        onLongClickSpeed = if (isEdit) null else ({ openInline(InlineEditTarget.SPEED) })
+                                        onLongClickSpeed = if (isEdit) null else ({ openInline(InlineEditTarget.SPEED) }),
+                                        effectiveLimitKmh = effectiveLimitKmh,
+                                        signRoadLabel = signRoadLabel,
+                                        isOverspeed = isOverspeed,
+                                        overrideSpeedKmh = obdSpeedKmh
                                     )
                                     if (isEdit) {
                                         HeroEditOverlay(
@@ -553,7 +695,11 @@ fun DashboardScreen(
                                         modifier = Modifier.fillMaxSize(),
                                         onLongClickGreeting = if (isEdit) null else ({ openInline(InlineEditTarget.GREETING) }),
                                         onLongClickClock = if (isEdit) null else ({ openInline(InlineEditTarget.CLOCK) }),
-                                        onLongClickSpeed = if (isEdit) null else ({ openInline(InlineEditTarget.SPEED) })
+                                        onLongClickSpeed = if (isEdit) null else ({ openInline(InlineEditTarget.SPEED) }),
+                                        effectiveLimitKmh = effectiveLimitKmh,
+                                        signRoadLabel = signRoadLabel,
+                                        isOverspeed = isOverspeed,
+                                        overrideSpeedKmh = obdSpeedKmh
                                     )
                                     if (isEdit) {
                                         HeroEditOverlay(
@@ -1048,31 +1194,31 @@ private fun HeroStagePanel(
     modifier: Modifier = Modifier,
     onLongClickGreeting: (() -> Unit)? = null,
     onLongClickClock: (() -> Unit)? = null,
-    onLongClickSpeed: (() -> Unit)? = null
+    onLongClickSpeed: (() -> Unit)? = null,
+    effectiveLimitKmh: Int = config.speedLimitFallbackKmh,
+    signRoadLabel: String = "",
+    isOverspeed: Boolean = false,
+    overrideSpeedKmh: Float? = null
 ) {
     val tokens = LocalCockpitTokens.current
-    val timePattern = if (config.clock24h) {
-        if (config.showSeconds) "HH:mm:ss" else "HH:mm"
-    } else {
-        if (config.showSeconds) "hh:mm:ss" else "hh:mm"
-    }
-    val timeStr = remember(currentTimeMillis / 1000, timePattern) {
-        SimpleDateFormat(timePattern, trDashLocale).format(Date(currentTimeMillis))
+    val timeStr = remember(currentTimeMillis / 1000, config.clock24h, config.showSeconds) {
+        formatClockTime(currentTimeMillis, config.clock24h, config.showSeconds)
     }
     val dateStr = remember(currentTimeMillis / 60000) {
-        SimpleDateFormat("d MMMM EEEE", trDashLocale)
-            .format(Date(currentTimeMillis))
-            .replaceFirstChar { it.titlecase(trDashLocale) }
+        formatTurkishDate(currentTimeMillis, "d MMMM EEEE")
     }
 
     val isPreview = config.previewSpeedMode
     val rawKmh = when {
         isPreview -> config.previewSpeedKmh.toFloat()
+        overrideSpeedKmh != null -> overrideSpeedKmh
         gps.hasFix -> gps.speedMps * 3.6f
         else -> 0f
     }
-    val speedVal = if (config.speedUnit == SpeedUnit.KMH) rawKmh else rawKmh * 0.621371f
-    val speedText = if (!isPreview && !gps.hasFix) "--" else speedVal.roundToInt().toString()
+    val hasSpeedSource = isPreview || overrideSpeedKmh != null || gps.hasFix
+    val calibratedKmh = config.applySpeedOffset(rawKmh)
+    val speedVal = if (config.speedUnit == SpeedUnit.KMH) calibratedKmh else calibratedKmh * 0.621371f
+    val speedText = if (!hasSpeedSource) "--" else speedVal.roundToInt().toString()
     val maxGauge = if (config.speedUnit == SpeedUnit.KMH) 220f else 140f
     val progress = (speedVal / maxGauge).coerceIn(0f, 1f)
 
@@ -1145,40 +1291,53 @@ private fun HeroStagePanel(
                     } else {
                         Spacer(modifier = Modifier.weight(1f))
                     }
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = when {
-                            isPreview -> StatusAmber.copy(alpha = 0.16f)
-                            gps.hasFix -> StatusGreen.copy(alpha = 0.16f)
-                            else -> tokens.primary.copy(alpha = 0.12f)
-                        }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = if (isLargeHero) 14.dp else 10.dp, vertical = if (isLargeHero) 7.dp else 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        if (config.speedLimitEnabled) {
+                            SpeedLimitSignBadge(
+                                limitKmh = effectiveLimitKmh,
+                                roadLabel = "",
+                                isOverspeed = isOverspeed,
+                                sizeDp = if (isLargeHero) 48.dp else 38.dp
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = when {
+                                isPreview -> StatusAmber.copy(alpha = 0.16f)
+                                gps.hasFix -> StatusGreen.copy(alpha = 0.16f)
+                                else -> tokens.primary.copy(alpha = 0.12f)
+                            }
                         ) {
-                            Icon(
-                                imageVector = if (gps.hasFix) Icons.Filled.GpsFixed else Icons.Filled.GpsOff,
-                                contentDescription = null,
-                                tint = when {
-                                    isPreview -> StatusAmber
-                                    gps.hasFix -> StatusGreen
-                                    else -> tokens.muted
-                                },
-                                modifier = Modifier.size(if (isLargeHero) 16.dp else 12.dp)
-                            )
-                            Text(
-                                text = if (isPreview) "ÖNİZLEME" else gps.statusText,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = if (isLargeHero) 14.sp else 11.sp
-                                ),
-                                color = when {
-                                    isPreview -> StatusAmber
-                                    gps.hasFix -> StatusGreen
-                                    else -> tokens.muted
-                                }
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = if (isLargeHero) 14.dp else 10.dp, vertical = if (isLargeHero) 7.dp else 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (gps.hasFix) Icons.Filled.GpsFixed else Icons.Filled.GpsOff,
+                                    contentDescription = null,
+                                    tint = when {
+                                        isPreview -> StatusAmber
+                                        gps.hasFix -> StatusGreen
+                                        else -> tokens.muted
+                                    },
+                                    modifier = Modifier.size(if (isLargeHero) 16.dp else 12.dp)
+                                )
+                                Text(
+                                    text = if (isPreview) "ÖNİZLEME" else gps.statusText,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = if (isLargeHero) 14.sp else 11.sp
+                                    ),
+                                    color = when {
+                                        isPreview -> StatusAmber
+                                        gps.hasFix -> StatusGreen
+                                        else -> tokens.muted
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -1221,8 +1380,7 @@ private fun HeroStagePanel(
                 }
 
                 if (config.heroShowSpeedBar) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(if (isLargeHero) 12.dp else 8.dp),
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
@@ -1233,69 +1391,196 @@ private fun HeroStagePanel(
                             .padding(vertical = 4.dp)
                             .testTag("hero_speed_region")
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(if (tokens.isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.12f))
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Bottom
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.Bottom,
-                                horizontalArrangement = Arrangement.spacedBy(if (isLargeHero) 12.dp else 8.dp)
-                            ) {
-                                Text(
-                                    text = speedText,
-                                    style = MaterialTheme.typography.displayLarge.copy(
-                                        fontSize = speedSize.sp,
-                                        lineHeight = speedSize.sp,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = tokens.primary,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = config.speedUnit.label.uppercase(),
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontSize = unitSize,
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    color = tokens.muted,
-                                    modifier = Modifier.padding(bottom = if (isLargeHero) 14.dp else 10.dp)
-                                )
+                        when (config.gaugeStyle) {
+                            com.example.model.GaugeStyle.SPORT_ARC, com.example.model.GaugeStyle.DUAL_CHRONO -> {
+                                val isDual = config.gaugeStyle == com.example.model.GaugeStyle.DUAL_CHRONO
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.size(if (isLargeHero) 128.dp else 94.dp)
+                                    ) {
+                                        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                                            val strokeW = (size.minDimension * if (isDual) 0.07f else 0.095f).coerceAtLeast(6f)
+                                            val inset = strokeW / 2f + 4.dp.toPx()
+                                            val arcSize = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2)
+                                            val tl = androidx.compose.ui.geometry.Offset(inset, inset)
+                                            drawArc(
+                                                color = tokens.muted.copy(alpha = 0.2f),
+                                                startAngle = 135f,
+                                                sweepAngle = 270f,
+                                                useCenter = false,
+                                                topLeft = tl,
+                                                size = arcSize,
+                                                style = androidx.compose.ui.graphics.drawscope.Stroke(strokeW, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                                            )
+                                            drawArc(
+                                                brush = Brush.sweepGradient(listOf(tokens.primary, tokens.secondary, tokens.primary)),
+                                                startAngle = 135f,
+                                                sweepAngle = 270f * progress,
+                                                useCenter = false,
+                                                topLeft = tl,
+                                                size = arcSize,
+                                                style = androidx.compose.ui.graphics.drawscope.Stroke(strokeW, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                                            )
+                                            if (isDual) {
+                                                val innerInset = inset + strokeW * 1.45f
+                                                val innerSize = androidx.compose.ui.geometry.Size(size.width - innerInset * 2, size.height - innerInset * 2)
+                                                drawArc(
+                                                    color = tokens.secondary.copy(alpha = 0.26f),
+                                                    startAngle = 160f,
+                                                    sweepAngle = 220f,
+                                                    useCenter = false,
+                                                    topLeft = androidx.compose.ui.geometry.Offset(innerInset, innerInset),
+                                                    size = innerSize,
+                                                    style = androidx.compose.ui.graphics.drawscope.Stroke(3.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                                                )
+                                                drawArc(
+                                                    color = tokens.secondary,
+                                                    startAngle = 160f,
+                                                    sweepAngle = 220f * (0.18f + progress * 0.72f).coerceIn(0f, 1f),
+                                                    useCenter = false,
+                                                    topLeft = androidx.compose.ui.geometry.Offset(innerInset, innerInset),
+                                                    size = innerSize,
+                                                    style = androidx.compose.ui.graphics.drawscope.Stroke(3.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = speedText,
+                                            fontSize = (if (isLargeHero) 30f else 22f).sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = tokens.onSurface,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = if (isDual) "ÇİFT KRONO • ${config.speedUnit.label.uppercase()}" else "SPOR YAY • ${config.speedUnit.label.uppercase()}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = tokens.primary
+                                        )
+                                        Text(
+                                            text = if (!gps.hasFix && !isPreview) (if (gps.hasPermission) "Sinyal bekleniyor" else "GPS için dokun") else "Canlı hız göstergesi",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = tokens.muted
+                                        )
+                                    }
+                                }
                             }
-                            if (!gps.hasFix && !isPreview) {
-                                Text(
-                                    text = if (gps.hasPermission) "Sinyal bekleniyor" else "GPS için dokun",
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = if (isLargeHero) 16.sp else 12.sp
-                                    ),
-                                    color = tokens.muted,
-                                    modifier = Modifier.padding(bottom = if (isLargeHero) 14.dp else 10.dp)
-                                )
+                            com.example.model.GaugeStyle.HORIZON_BAR -> {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.Bottom
+                                    ) {
+                                        Text(
+                                            text = speedText,
+                                            style = MaterialTheme.typography.displayLarge.copy(
+                                                fontSize = speedSize.sp,
+                                                lineHeight = speedSize.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = tokens.primary,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = config.speedUnit.label.uppercase(),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = tokens.muted,
+                                            modifier = Modifier.padding(bottom = 10.dp)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().height(if (isLargeHero) 16.dp else 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        val segs = 16
+                                        for (i in 0 until segs) {
+                                            val active = i < (progress * segs).roundToInt()
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight()
+                                                    .clip(RoundedCornerShape(3.dp))
+                                                    .background(
+                                                        if (active) (if (i >= 12) tokens.secondary else tokens.primary)
+                                                        else tokens.muted.copy(alpha = 0.18f)
+                                                    )
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(barHeightDp)
-                                .clip(CircleShape)
-                                .background(tokens.muted.copy(alpha = 0.18f))
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(progress.coerceAtLeast(0.03f))
-                                    .height(barHeightDp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.horizontalGradient(listOf(tokens.primary, tokens.secondary))
+                            com.example.model.GaugeStyle.DIGITAL_MINIMAL -> {
+                                Column(verticalArrangement = Arrangement.spacedBy(if (isLargeHero) 12.dp else 8.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(1.dp)
+                                            .background(if (tokens.isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.12f))
                                     )
-                            )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.Bottom
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.Bottom,
+                                            horizontalArrangement = Arrangement.spacedBy(if (isLargeHero) 12.dp else 8.dp)
+                                        ) {
+                                            Text(
+                                                text = speedText,
+                                                style = MaterialTheme.typography.displayLarge.copy(
+                                                    fontSize = speedSize.sp,
+                                                    lineHeight = speedSize.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = tokens.primary,
+                                                maxLines = 1
+                                            )
+                                            Text(
+                                                text = config.speedUnit.label.uppercase(),
+                                                style = MaterialTheme.typography.titleLarge.copy(
+                                                    fontSize = unitSize,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = tokens.muted,
+                                                modifier = Modifier.padding(bottom = if (isLargeHero) 14.dp else 10.dp)
+                                            )
+                                        }
+                                        if (!gps.hasFix && !isPreview) {
+                                            Text(
+                                                text = if (gps.hasPermission) "Sinyal bekleniyor" else "GPS için dokun",
+                                                style = MaterialTheme.typography.bodyMedium.copy(
+                                                    fontSize = if (isLargeHero) 16.sp else 12.sp
+                                                ),
+                                                color = tokens.muted,
+                                                modifier = Modifier.padding(bottom = if (isLargeHero) 14.dp else 10.dp)
+                                            )
+                                        }
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(barHeightDp)
+                                            .clip(CircleShape)
+                                            .background(tokens.muted.copy(alpha = 0.18f))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(progress.coerceAtLeast(0.03f))
+                                                .height(barHeightDp)
+                                                .clip(CircleShape)
+                                                .background(Brush.horizontalGradient(listOf(tokens.primary, tokens.secondary)))
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1311,21 +1596,27 @@ private fun FocusDrivingStage(
     onPlayPause: () -> Unit,
     onPrevTrack: () -> Unit,
     onNextTrack: () -> Unit,
-    onExitFocus: () -> Unit
+    onExitFocus: () -> Unit,
+    effectiveLimitKmh: Int = uiState.config.speedLimitFallbackKmh,
+    signRoadLabel: String = "",
+    isOverspeed: Boolean = false,
+    overrideSpeedKmh: Float? = null
 ) {
     val config = uiState.config
     val tokens = LocalCockpitTokens.current
     val timeStr = remember(uiState.currentTimeMillis / 1000, config.clock24h) {
-        SimpleDateFormat(if (config.clock24h) "HH:mm" else "hh:mm", trDashLocale)
-            .format(Date(uiState.currentTimeMillis))
+        formatClockTime(uiState.currentTimeMillis, config.clock24h)
     }
     val rawKmh = when {
         config.previewSpeedMode -> config.previewSpeedKmh.toFloat()
+        overrideSpeedKmh != null -> overrideSpeedKmh
         uiState.gpsTelemetry.hasFix -> uiState.gpsTelemetry.speedMps * 3.6f
         else -> 0f
     }
-    val speedVal = if (config.speedUnit == SpeedUnit.KMH) rawKmh else rawKmh * 0.621371f
-    val speedText = if (!config.previewSpeedMode && !uiState.gpsTelemetry.hasFix) "--" else speedVal.roundToInt().toString()
+    val hasSpeedSource = config.previewSpeedMode || overrideSpeedKmh != null || uiState.gpsTelemetry.hasFix
+    val calibratedKmh = config.applySpeedOffset(rawKmh)
+    val speedVal = if (config.speedUnit == SpeedUnit.KMH) calibratedKmh else calibratedKmh * 0.621371f
+    val speedText = if (!hasSpeedSource) "--" else speedVal.roundToInt().toString()
 
     Column(
         modifier = Modifier
@@ -1353,34 +1644,45 @@ private fun FocusDrivingStage(
             )
         }
 
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(28.dp),
             modifier = Modifier.testTag("focus_speed_area")
         ) {
-            Text(
-                text = speedText,
-                style = MaterialTheme.typography.displayLarge.copy(fontSize = 112.sp, lineHeight = 116.sp),
-                color = tokens.onSurface
-            )
-            Text(
-                text = if (config.previewSpeedMode) "${config.speedUnit.label.uppercase()} • ÖNİZLEME" else config.speedUnit.label.uppercase(),
-                style = MaterialTheme.typography.titleMedium,
-                color = tokens.primary
-            )
-            if (!uiState.gpsTelemetry.hasFix && !config.previewSpeedMode) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Surface(
-                    onClick = onRequestGps,
-                    shape = RoundedCornerShape(50),
-                    color = tokens.primary.copy(alpha = 0.14f)
-                ) {
-                    Text(
-                        text = "GPS'i Etkinleştir",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = tokens.primary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                    )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = speedText,
+                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 112.sp, lineHeight = 116.sp),
+                    color = if (isOverspeed) Color(0xFFFB7185) else tokens.onSurface
+                )
+                Text(
+                    text = if (config.previewSpeedMode) "${config.speedUnit.label.uppercase()} • ÖNİZLEME" else config.speedUnit.label.uppercase(),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tokens.primary
+                )
+                if (!hasSpeedSource) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        onClick = onRequestGps,
+                        shape = RoundedCornerShape(50),
+                        color = tokens.primary.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = "GPS'i Etkinleştir",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = tokens.primary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
                 }
+            }
+            if (config.speedLimitEnabled) {
+                SpeedLimitSignBadge(
+                    limitKmh = effectiveLimitKmh,
+                    roadLabel = signRoadLabel,
+                    isOverspeed = isOverspeed,
+                    sizeDp = 78.dp
+                )
             }
         }
 

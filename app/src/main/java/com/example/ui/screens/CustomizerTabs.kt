@@ -81,13 +81,17 @@ import com.example.ui.components.DockSlotIconVisual
 import com.example.ui.components.shapeForIconStyle
 import com.example.model.SpeedUnit
 import com.example.model.WidgetId
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.BluetoothConnected
+import com.example.system.ObdDeviceOption
 import com.example.ui.components.CockpitCard
-import com.example.ui.components.shapeForIconStyle
+import com.example.ui.components.ObdDevicePickerDialog
 import com.example.ui.theme.LocalCockpitTokens
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusGreen
 import com.example.ui.theme.fontFamilyFor
 import com.example.viewmodel.CockpitUiState
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -184,6 +188,9 @@ fun ThemesQuickTab(
     var importText by remember { mutableStateOf("") }
     var exportedCode by remember { mutableStateOf<String?>(null) }
 
+    var selectedFamily by remember { mutableStateOf<BuiltInCatalog.ThemeFamily?>(null) }
+    val families = remember(uiState.allPresets) { BuiltInCatalog.groupIntoFamilies(uiState.allPresets) }
+
     CockpitCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -191,7 +198,7 @@ fun ThemesQuickTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SectionHeader("Hazır Kokpit Temaları")
+                SectionHeader("Tema Aileleri (${uiState.allPresets.size} varyasyon)")
                 TextButton(
                     onClick = onOpenFullThemes,
                     modifier = Modifier.testTag("settings_open_full_themes_button")
@@ -203,20 +210,24 @@ fun ThemesQuickTab(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                uiState.allPresets.chunked(2).forEach { pair ->
+                families.chunked(2).forEach { pair ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        pair.forEach { preset ->
-                            val selected = uiState.config.activePresetId == preset.id
-                            val primary = Color(preset.primaryHex)
-                            val secondary = Color(preset.secondaryHex)
-                            val bg = Color(preset.backgroundHex)
-                            val wp = BuiltInCatalog.wallpaperDrawable(preset.wallpaperId)
+                        pair.forEach { family ->
+                            val activeChild = family.presets.firstOrNull { it.id == uiState.config.activePresetId }
+                            val selected = activeChild != null
+                            val cover = activeChild ?: family.presets.first()
+                            val primary = Color(cover.primaryHex)
+                            val bg = Color(cover.backgroundHex)
+                            val wp = BuiltInCatalog.wallpaperDrawable(cover.wallpaperId)
 
                             Surface(
-                                onClick = { onSelectPreset(preset) },
+                                onClick = {
+                                    if (family.presets.size == 1) onSelectPreset(family.presets.first())
+                                    else selectedFamily = family
+                                },
                                 shape = RoundedCornerShape(14.dp),
                                 color = tokens.surface.copy(alpha = 0.85f),
                                 border = BorderStroke(
@@ -225,7 +236,7 @@ fun ThemesQuickTab(
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .testTag("settings_preset_${preset.id}")
+                                    .testTag("settings_family_${family.id}")
                             ) {
                                 Column {
                                     Box(
@@ -248,8 +259,23 @@ fun ThemesQuickTab(
                                                 .padding(8.dp),
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            Box(Modifier.size(12.dp).clip(CircleShape).background(primary))
-                                            Box(Modifier.size(12.dp).clip(CircleShape).background(secondary))
+                                            family.presets.take(5).forEach { v ->
+                                                Box(Modifier.size(11.dp).clip(CircleShape).background(Color(v.primaryHex)))
+                                            }
+                                        }
+                                        family.badge?.let { badge ->
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = primary,
+                                                modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = badge,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
                                         }
                                         if (selected) {
                                             Icon(
@@ -265,14 +291,14 @@ fun ThemesQuickTab(
                                     }
                                     Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                                         Text(
-                                            text = preset.name,
+                                            text = family.title,
                                             style = MaterialTheme.typography.titleSmall,
                                             color = if (selected) tokens.primary else tokens.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = preset.subtitle,
+                                            text = if (activeChild != null) activeChild.name else "${family.presets.size} varyasyon",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = tokens.muted,
                                             maxLines = 1,
@@ -287,6 +313,18 @@ fun ThemesQuickTab(
                 }
             }
         }
+    }
+
+    selectedFamily?.let { family ->
+        ThemeFamilyPickerDialog(
+            family = family,
+            activePresetId = uiState.config.activePresetId,
+            onSelect = { preset ->
+                onSelectPreset(preset)
+                selectedFamily = null
+            },
+            onDismiss = { selectedFamily = null }
+        )
     }
 
     CockpitCard(modifier = Modifier.fillMaxWidth()) {
@@ -395,7 +433,7 @@ fun AppearanceTab(
     val cfg = uiState.config
     val tokens = LocalCockpitTokens.current
 
-    if (cfg.activePresetId == "digital_cluster") {
+    if (cfg.activePresetId == "digital_cluster" || cfg.activePresetId.startsWith("cluster_")) {
         DigitalClusterCustomizeCard(
             config = cfg,
             onAccent = onAccent,
@@ -676,6 +714,12 @@ fun LayoutTab(
                     onCheckedChange = { checked -> onMutate { it.copy(heroShowSpeedBar = checked) } }
                 )
             }
+            SwitchRow(
+                label = "Tam Ekran (Üst & Alt Barı Gizle)",
+                subtitle = "Araç multimedyasında bildirim ve navigasyon çubuklarını gizler. Gerekirse kenardan kaydırıp görebilirsiniz.",
+                checked = cfg.immersiveFullscreen,
+                onCheckedChange = { checked -> onMutate { it.copy(immersiveFullscreen = checked) } }
+            )
         }
     }
 
@@ -872,7 +916,9 @@ fun WidgetsAndDockTab(
     onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit,
     onAddExternalShortcut: (packageName: String, label: String) -> Unit = { _, _ -> },
     onRemoveShortcutSlot: (String) -> Unit = {},
-    onMoveShortcutSlot: (String, Int) -> Unit = { _, _ -> }
+    onMoveShortcutSlot: (String, Int) -> Unit = { _, _ -> },
+    onSetFixedShortcut: (index: Int, packageName: String, label: String) -> Unit = { _, _, _ -> },
+    onClearFixedShortcut: (index: Int) -> Unit = {}
 ) {
     val cfg = uiState.config
     val tokens = LocalCockpitTokens.current
@@ -1033,6 +1079,73 @@ fun WidgetsAndDockTab(
         )
     }
 
+    var fixedSlotToPick by remember { mutableStateOf<Int?>(null) }
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionHeader("4 Sabit Kısayol (Tüm Temalarda)")
+            Text(
+                text = "Seçtiğiniz 4 uygulama tema değiştirseniz bile Dijital Kokpit, Analog Çift Kadran ve Spor HUD temalarında alt barın sağında ve solunda sabit kalır.",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.muted
+            )
+            (0 until 4).forEach { idx ->
+                val slot = cfg.fixedQuickShortcuts.getOrNull(idx)
+                val sideLabel = if (idx < 2) "Sol ${idx + 1}" else "Sağ ${idx - 1}"
+                val hasApp = !slot?.appPackageName.isNullOrBlank()
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = tokens.surface.copy(alpha = 0.72f),
+                    border = BorderStroke(0.75.dp, if (hasApp) tokens.primary.copy(alpha = 0.35f) else tokens.muted.copy(alpha = 0.18f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = sideLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = tokens.primary,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.width(44.dp)
+                        )
+                        Text(
+                            text = if (hasApp) slot?.effectiveLabel.orEmpty() else "Boş — Uygulama Seç",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (hasApp) tokens.onSurface else tokens.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { fixedSlotToPick = idx }) {
+                            Text(if (hasApp) "Değiştir" else "Seç")
+                        }
+                        if (hasApp) {
+                            IconButton(onClick = { onClearFixedShortcut(idx) }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Temizle", tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fixedSlotToPick?.let { slotIdx ->
+        InstalledAppPickerDialog(
+            title = "Sabit Kısayol #${slotIdx + 1} Seç",
+            alreadyAddedPackages = emptySet(),
+            onDismiss = { fixedSlotToPick = null },
+            onSelect = { app ->
+                onSetFixedShortcut(slotIdx, app.packageName, app.label)
+                fixedSlotToPick = null
+            }
+        )
+    }
+
     CockpitCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SectionHeader("Alt Çubuk (Dock) Özelleştirme")
@@ -1076,6 +1189,7 @@ fun ScreensTab(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MediaAndGpsTab(
     uiState: CockpitUiState,
@@ -1083,10 +1197,14 @@ fun MediaAndGpsTab(
     onDisableGps: () -> Unit,
     onVolumeSlider: (Float) -> Unit,
     onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit,
-    onNotify: (String) -> Unit
+    onNotify: (String) -> Unit,
+    onConnectObd: (address: String, name: String) -> Unit = { _, _ -> },
+    onDisconnectObd: () -> Unit = {},
+    onListPairedObd: () -> List<ObdDeviceOption> = { emptyList() }
 ) {
     val cfg = uiState.config
     val tokens = LocalCockpitTokens.current
+    var showObdPicker by remember { mutableStateOf(false) }
 
     DefaultMusicAppCard(
         config = cfg,
@@ -1110,7 +1228,7 @@ fun MediaAndGpsTab(
 
     CockpitCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionHeader("Canlı GPS Hız Ölçer")
+            SectionHeader("Canlı GPS Hız Ölçer & Sapma Ayarı")
             SwitchRow(
                 label = uiState.gpsTelemetry.statusText,
                 subtitle = "Hız, rakım, yön ve yolculuk verisi için cihaz GPS'ini kullanır",
@@ -1124,7 +1242,163 @@ fun MediaAndGpsTab(
                     color = StatusGreen
                 )
             }
+            val sign = if (cfg.speedOffsetPercent > 0f) "+" else ""
+            LabeledSlider(
+                label = "Hız Sapma Kalibrasyonu",
+                valueText = "$sign${cfg.speedOffsetPercent.roundToInt()}%",
+                value = cfg.speedOffsetPercent,
+                range = -15f..15f
+            ) { v -> onMutate { it.copy(speedOffsetPercent = v.roundToInt().toFloat()) } }
+            Text(
+                text = "GPS hızını aracınızın kadranına eşitlemek için % sapma değeri girebilirsiniz.",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.muted
+            )
         }
+    }
+
+    // Traffic Sign Speed Limit & Overspeed Warning card (strictly automatic: online GPS, offline cache)
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionHeader("Hız Tabelası & Aşırı Hız Uyarısı")
+            SwitchRow(
+                label = "Hız Tabelasını ve Uyarıyı Göster",
+                subtitle = "İnternette canlı GPS, internet yokken otomatik offline önbellek kullanılır",
+                checked = cfg.speedLimitEnabled,
+                onCheckedChange = { on -> onMutate { it.copy(speedLimitEnabled = on) } }
+            )
+            if (cfg.speedLimitEnabled) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = tokens.primary.copy(alpha = 0.10f),
+                    border = BorderStroke(0.75.dp, tokens.primary.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = when {
+                            uiState.roadSpeedLimit.isFromLiveMap ->
+                                "Otomatik Durum: Canlı GPS (${uiState.roadSpeedLimit.limitKmh} km/s • ${uiState.roadSpeedLimit.roadLabel})"
+                            uiState.roadSpeedLimit.isOfflineFallback ->
+                                "Otomatik Durum: Offline (${uiState.roadSpeedLimit.limitKmh} km/s • ${uiState.roadSpeedLimit.roadLabel})"
+                            else ->
+                                "Otomatik Durum: GPS sinyali bekleniyor"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.onSurface,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                    )
+                }
+                Text("Uyarı Toleransı (+km/s)", style = MaterialTheme.typography.labelLarge, color = tokens.primary)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(0, 5, 10, 15).forEach { tol ->
+                        OptionPill(
+                            label = "+$tol",
+                            selected = cfg.speedLimitToleranceKmh == tol,
+                            onClick = { onMutate { it.copy(speedLimitToleranceKmh = tol) } }
+                        )
+                    }
+                }
+                SwitchRow(
+                    label = "Sesli Aşırı Hız İkazı",
+                    checked = cfg.speedLimitSoundAlert,
+                    onCheckedChange = { on -> onMutate { it.copy(speedLimitSoundAlert = on) } }
+                )
+            }
+        }
+    }
+
+    // Real OBD-II Bluetooth ELM327 card
+    val obd = uiState.obdTelemetry
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (obd.isConnected) Icons.Filled.BluetoothConnected else Icons.Filled.Bluetooth,
+                        contentDescription = null,
+                        tint = if (obd.isConnected) StatusGreen else tokens.primary
+                    )
+                    SectionHeader("OBD-II Bluetooth Araç Verileri")
+                }
+            }
+            Text(
+                text = obd.statusText,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (obd.isConnected) StatusGreen else tokens.muted
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = { showObdPicker = true },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (obd.isConnected) "Cihaz Değiştir" else "OBD-II Bağlan")
+                }
+                if (obd.isConnected) {
+                    OutlinedButton(onClick = onDisconnectObd) {
+                        Text("Kes")
+                    }
+                }
+            }
+            SwitchRow(
+                label = "Açılışta Otomatik Bağlan",
+                subtitle = cfg.obdDeviceName.ifBlank { "Henüz kayıtlı OBD cihazı yok" },
+                checked = cfg.obdAutoConnect,
+                onCheckedChange = { on -> onMutate { it.copy(obdAutoConnect = on) } }
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val items = listOf(
+                    "Akü" to (obd.batteryVoltage?.let { String.format(Locale.US, "%.1fV", it) } ?: "--"),
+                    "Motor" to (obd.coolantTempC?.let { "$it°C" } ?: "--"),
+                    "Devir" to (obd.rpm?.let { "$it" } ?: "--"),
+                    "Vites" to obd.estimatedGear,
+                    "Yük" to (obd.engineLoadPct?.let { "%$it" } ?: "--"),
+                    "Gaz" to (obd.throttlePct?.let { "%$it" } ?: "--"),
+                    "Yakıt" to (obd.fuelLevelPct?.let { "%$it" } ?: "--"),
+                    "Emme" to (obd.intakeTempC?.let { "$it°C" } ?: "--")
+                )
+                items.forEach { (k, v) ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = tokens.surface.copy(alpha = 0.72f),
+                        border = BorderStroke(0.75.dp, tokens.muted.copy(alpha = 0.2f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(k, style = MaterialTheme.typography.labelSmall, color = tokens.muted)
+                            Text(v, style = MaterialTheme.typography.titleSmall, color = tokens.onSurface, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showObdPicker) {
+        ObdDevicePickerDialog(
+            obdTelemetry = obd,
+            onListPaired = onListPairedObd,
+            onConnect = onConnectObd,
+            onDisconnect = onDisconnectObd,
+            onDismiss = { showObdPicker = false }
+        )
     }
 
     CockpitCard(modifier = Modifier.fillMaxWidth()) {

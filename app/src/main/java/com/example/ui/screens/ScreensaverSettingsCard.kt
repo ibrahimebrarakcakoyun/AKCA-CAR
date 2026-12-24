@@ -39,6 +39,24 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.model.CockpitConfig
 import com.example.model.ScreensaverStyle
@@ -289,6 +307,167 @@ fun ScreensaverSettingsCard(
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                                         )
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Independent custom text & free positioning (separate from boot splash greeting)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = tokens.surface.copy(alpha = 0.65f),
+                    border = BorderStroke(0.75.dp, tokens.primary.copy(alpha = 0.22f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Bağımsız Yazı & Konumlandırma",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = tokens.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Açılış selamlamasından bağımsız olarak ekran koruyucuda görünecek yazı ve serbest konum ayarları.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.muted
+                        )
+                        OutlinedTextField(
+                            value = config.screensaverCustomText,
+                            onValueChange = { v -> onMutate { it.copy(screensaverCustomText = v.take(48)) } },
+                            label = { Text("Ekran Koruyucu Yazısı (Opsiyonel)") },
+                            placeholder = { Text("Örn: AKCA CAR • RS LINE") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Yazı Boyutu", style = MaterialTheme.typography.bodySmall, color = tokens.onSurface)
+                                Text("${config.screensaverTextSizeSp} sp", style = MaterialTheme.typography.labelSmall, color = tokens.primary)
+                            }
+                            Slider(
+                                value = config.screensaverTextSizeSp.toFloat(),
+                                onValueChange = { v -> onMutate { it.copy(screensaverTextSizeSp = v.roundToInt().coerceIn(14, 52)) } },
+                                valueRange = 14f..52f
+                            )
+                        }
+                        ScreensaverToggleRow("Saat ve Yazıyı Serbest Konumlandır", config.screensaverFreePosition) { checked ->
+                            onMutate { it.copy(screensaverFreePosition = checked) }
+                        }
+                        if (config.screensaverFreePosition) {
+                            var previewSize by remember { mutableStateOf(IntSize(1, 1)) }
+                            Text(
+                                text = "Aşağıdaki kutuda Saat veya Yazı etiketini parmağınızla sürükleyin:",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.muted
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(140.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFF04070D))
+                                    .border(1.dp, tokens.primary.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                    .onSizeChanged { previewSize = it }
+                            ) {
+                                // Clock draggable handle
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color.White.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .offset {
+                                            IntOffset(
+                                                x = ((config.screensaverClockPosX.coerceIn(0.12f, 0.88f) * previewSize.width) - 44).roundToInt(),
+                                                y = ((config.screensaverClockPosY.coerceIn(0.10f, 0.88f) * previewSize.height) - 18).roundToInt()
+                                            )
+                                        }
+                                        .pointerInput(previewSize) {
+                                            detectDragGestures { change, dragAmount ->
+                                                change.consume()
+                                                val w = previewSize.width.coerceAtLeast(1).toFloat()
+                                                val h = previewSize.height.coerceAtLeast(1).toFloat()
+                                                onMutate {
+                                                    it.copy(
+                                                        screensaverClockPosX = (it.screensaverClockPosX + dragAmount.x / w).coerceIn(0.12f, 0.88f),
+                                                        screensaverClockPosY = (it.screensaverClockPosY + dragAmount.y / h).coerceIn(0.10f, 0.88f)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                ) {
+                                    Text(
+                                        text = "SAAT",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                                // Custom text draggable handle
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = tokens.primary.copy(alpha = 0.25f),
+                                    border = BorderStroke(1.dp, tokens.primary),
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .offset {
+                                            IntOffset(
+                                                x = ((config.screensaverTextPosX.coerceIn(0.10f, 0.90f) * previewSize.width) - 44).roundToInt(),
+                                                y = ((config.screensaverTextPosY.coerceIn(0.08f, 0.90f) * previewSize.height) - 18).roundToInt()
+                                            )
+                                        }
+                                        .pointerInput(previewSize) {
+                                            detectDragGestures { change, dragAmount ->
+                                                change.consume()
+                                                val w = previewSize.width.coerceAtLeast(1).toFloat()
+                                                val h = previewSize.height.coerceAtLeast(1).toFloat()
+                                                onMutate {
+                                                    it.copy(
+                                                        screensaverTextPosX = (it.screensaverTextPosX + dragAmount.x / w).coerceIn(0.10f, 0.90f),
+                                                        screensaverTextPosY = (it.screensaverTextPosY + dragAmount.y / h).coerceIn(0.08f, 0.90f)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                ) {
+                                    Text(
+                                        text = "YAZI",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Saat: %${(config.screensaverClockPosX * 100).roundToInt()},%${(config.screensaverClockPosY * 100).roundToInt()} • Yazı: %${(config.screensaverTextPosX * 100).roundToInt()},%${(config.screensaverTextPosY * 100).roundToInt()}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tokens.muted
+                                )
+                                TextButton(onClick = {
+                                    onMutate {
+                                        it.copy(
+                                            screensaverClockPosX = 0.5f,
+                                            screensaverClockPosY = 0.42f,
+                                            screensaverTextPosX = 0.5f,
+                                            screensaverTextPosY = 0.78f
+                                        )
+                                    }
+                                }) {
+                                    Text("Ortala")
                                 }
                             }
                         }

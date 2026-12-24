@@ -7,6 +7,7 @@ import android.content.Context
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -72,8 +73,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import com.example.model.CockpitConfig
 import com.example.model.SpeedUnit
 import com.example.ui.components.CockpitCard
+import com.example.ui.components.OverspeedWarningBanner
+import com.example.ui.components.SpeedLimitSignBadge
+import com.example.ui.components.resolveDashboardTelemetry
 import com.example.ui.theme.LocalCockpitTokens
 import com.example.ui.theme.StatusGreen
 import com.example.viewmodel.CockpitUiState
@@ -112,19 +120,22 @@ private fun InThemeHeader(
 fun NavCompassScreen(
     uiState: CockpitUiState,
     onBack: () -> Unit,
-    onRequestGps: () -> Unit
+    onRequestGps: () -> Unit,
+    onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit = {},
+    onNotify: (String) -> Unit = {}
 ) {
     val tokens = LocalCockpitTokens.current
     val gps = uiState.gpsTelemetry
     val cfg = uiState.config
-    val bearing = gps.bearingDegrees
-    val speedVal = if (cfg.previewSpeedMode) {
-        cfg.previewSpeedKmh.toFloat()
-    } else if (gps.hasFix) {
-        gps.speedMps * cfg.speedUnit.factor
-    } else 0f
+    val rawBearing = gps.bearingDegrees
+    val bearing = cfg.applyCompassOffset(rawBearing)
+    val telemetry = resolveDashboardTelemetry(uiState)
+    val speedVal = telemetry.displayedSpeed
+    val activeLimit = telemetry.limitKmh
+    val isOverspeed = telemetry.isOverspeed
+
     val cardinal = when {
-        !gps.hasFix -> "--"
+        !gps.hasFix && cfg.compassOffsetDeg == 0f -> "--"
         bearing.roundToInt() in 338..360 || bearing.roundToInt() in 0..22 -> "KUZEY"
         bearing.roundToInt() in 23..67 -> "KUZEYDOĞU"
         bearing.roundToInt() in 68..112 -> "DOĞU"
@@ -143,7 +154,7 @@ fun NavCompassScreen(
     ) {
         InThemeHeader(
             title = "Navigasyon & GPS",
-            subtitle = "Tema içi canlı pusula ve konum paneli",
+            subtitle = "Canlı pusula, yazılımsal kalibrasyon ve hız tabelası",
             onBack = onBack
         ) {
             if (!gps.hasFix) {
@@ -152,6 +163,17 @@ fun NavCompassScreen(
                     Spacer(Modifier.width(6.dp))
                     Text("GPS Aç")
                 }
+            }
+        }
+
+        if (isOverspeed) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                OverspeedWarningBanner()
             }
         }
 
@@ -164,51 +186,146 @@ fun NavCompassScreen(
             val isLandscape = maxWidth > maxHeight
 
             val compassCard: @Composable (Modifier) -> Unit = { mod ->
-                CockpitCard(modifier = mod, contentPadding = 16) {
-                    BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        val sizeDp = minOf(maxWidth, maxHeight).coerceIn(120.dp, 260.dp)
-                        Canvas(modifier = Modifier.size(sizeDp)) {
-                            val r = size.minDimension / 2f - 10.dp.toPx()
-                            val cx = size.width / 2f
-                            val cy = size.height / 2f
-                            drawCircle(
-                                color = tokens.muted.copy(alpha = 0.18f),
-                                radius = r,
-                                center = Offset(cx, cy),
-                                style = Stroke(width = 3.dp.toPx())
-                            )
-                            for (i in 0 until 24) {
-                                val ang = (i * 15.0 - 90.0) * (PI / 180.0)
-                                val major = i % 6 == 0
-                                val inner = r - if (major) 14.dp.toPx() else 7.dp.toPx()
+                CockpitCard(modifier = mod, contentPadding = 14) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val sizeDp = minOf(maxWidth, maxHeight).coerceIn(110.dp, 230.dp)
+                            Canvas(modifier = Modifier.size(sizeDp)) {
+                                val r = size.minDimension / 2f - 10.dp.toPx()
+                                val cx = size.width / 2f
+                                val cy = size.height / 2f
+                                drawCircle(
+                                    color = tokens.muted.copy(alpha = 0.18f),
+                                    radius = r,
+                                    center = Offset(cx, cy),
+                                    style = Stroke(width = 3.dp.toPx())
+                                )
+                                for (i in 0 until 24) {
+                                    val ang = (i * 15.0 - 90.0) * (PI / 180.0)
+                                    val major = i % 6 == 0
+                                    val inner = r - if (major) 14.dp.toPx() else 7.dp.toPx()
+                                    drawLine(
+                                        color = if (major) tokens.primary else tokens.muted.copy(alpha = 0.4f),
+                                        start = Offset(cx + (inner * cos(ang)).toFloat(), cy + (inner * sin(ang)).toFloat()),
+                                        end = Offset(cx + (r * cos(ang)).toFloat(), cy + (r * sin(ang)).toFloat()),
+                                        strokeWidth = if (major) 3.dp.toPx() else 1.5.dp.toPx(),
+                                        cap = StrokeCap.Round
+                                    )
+                                }
+                                val needleAng = (bearing.toDouble() - 90.0) * (PI / 180.0)
+                                val tipX = cx + ((r - 22.dp.toPx()) * cos(needleAng)).toFloat()
+                                val tipY = cy + ((r - 22.dp.toPx()) * sin(needleAng)).toFloat()
                                 drawLine(
-                                    color = if (major) tokens.primary else tokens.muted.copy(alpha = 0.4f),
-                                    start = Offset(cx + (inner * cos(ang)).toFloat(), cy + (inner * sin(ang)).toFloat()),
-                                    end = Offset(cx + (r * cos(ang)).toFloat(), cy + (r * sin(ang)).toFloat()),
-                                    strokeWidth = if (major) 3.dp.toPx() else 1.5.dp.toPx(),
+                                    color = tokens.primary,
+                                    start = Offset(cx, cy),
+                                    end = Offset(tipX, tipY),
+                                    strokeWidth = 4.dp.toPx(),
                                     cap = StrokeCap.Round
                                 )
+                                drawCircle(color = tokens.primary, radius = 6.dp.toPx(), center = Offset(cx, cy))
                             }
-                            // Heading needle
-                            val needleAng = ((if (gps.hasFix) bearing.toDouble() else 0.0) - 90.0) * (PI / 180.0)
-                            val tipX = cx + ((r - 22.dp.toPx()) * cos(needleAng)).toFloat()
-                            val tipY = cy + ((r - 22.dp.toPx()) * sin(needleAng)).toFloat()
-                            drawLine(
-                                color = tokens.primary,
-                                start = Offset(cx, cy),
-                                end = Offset(tipX, tipY),
-                                strokeWidth = 4.dp.toPx(),
-                                cap = StrokeCap.Round
-                            )
-                            drawCircle(color = tokens.primary, radius = 6.dp.toPx(), center = Offset(cx, cy))
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = if (gps.hasFix || cfg.compassOffsetDeg != 0f) "${bearing.roundToInt()}°" else "--°",
+                                    style = MaterialTheme.typography.displayMedium,
+                                    color = tokens.onSurface
+                                )
+                                Text(cardinal, style = MaterialTheme.typography.labelSmall, color = tokens.primary)
+                            }
                         }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = if (gps.hasFix) "${bearing.roundToInt()}°" else "--°",
-                                style = MaterialTheme.typography.displayMedium,
-                                color = tokens.onSurface
+
+                        // Software compass calibration (no shaking required on bolted head units!)
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Pusula Kalibrasyonu (${cfg.compassOffsetDeg.roundToInt()}°)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = tokens.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Kuzeye Sıfırla",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tokens.primary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            val newOffset = ((-rawBearing) % 360f).let {
+                                                if (it > 180f) it - 360f else if (it < -180f) it + 360f else it
+                                            }
+                                            onMutate { c -> c.copy(compassOffsetDeg = newOffset.roundToInt().toFloat()) }
+                                            onNotify("Mevcut yön Kuzey (0°) olarak kalibre edildi")
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(-15, -1, 1, 15).forEach { delta ->
+                                    Surface(
+                                        onClick = {
+                                            onMutate { c ->
+                                                val next = (c.compassOffsetDeg + delta).coerceIn(-180f, 180f)
+                                                c.copy(compassOffsetDeg = next)
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = tokens.primary.copy(alpha = 0.14f),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(vertical = 10.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = if (delta > 0) "+${delta}°" else "${delta}°",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = tokens.onSurface,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Slider(
+                                value = cfg.compassOffsetDeg,
+                                onValueChange = { v -> onMutate { c -> c.copy(compassOffsetDeg = v.roundToInt().toFloat()) } },
+                                valueRange = -180f..180f
                             )
-                            Text(cardinal, style = MaterialTheme.typography.labelSmall, color = tokens.primary)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Sürüşte GPS Yönüyle Otomatik Hizala",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tokens.muted,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Switch(
+                                    checked = cfg.compassAutoGpsAlign,
+                                    onCheckedChange = { checked -> onMutate { c -> c.copy(compassAutoGpsAlign = checked) } }
+                                )
+                            }
                         }
                     }
                 }
@@ -217,31 +334,72 @@ fun NavCompassScreen(
             val statsCard: @Composable (Modifier) -> Unit = { mod ->
                 Column(modifier = mod, verticalArrangement = Arrangement.spacedBy(tokens.widgetSpacing)) {
                     CockpitCard(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(
-                                    imageVector = if (gps.hasFix) Icons.Filled.GpsFixed else Icons.Filled.GpsOff,
-                                    contentDescription = null,
-                                    tint = if (gps.hasFix) StatusGreen else tokens.muted,
-                                    modifier = Modifier.size(16.dp)
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(
+                                        imageVector = if (gps.hasFix) Icons.Filled.GpsFixed else Icons.Filled.GpsOff,
+                                        contentDescription = null,
+                                        tint = if (gps.hasFix) StatusGreen else tokens.muted,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(gps.statusText, style = MaterialTheme.typography.labelLarge, color = if (gps.hasFix) StatusGreen else tokens.muted)
+                                }
+                                Text(
+                                    text = if (gps.hasFix || cfg.previewSpeedMode) "${speedVal.roundToInt()} ${cfg.speedUnit.label}" else "-- ${cfg.speedUnit.label}",
+                                    style = MaterialTheme.typography.displayMedium,
+                                    color = if (isOverspeed) Color(0xFFFB7185) else tokens.primary
                                 )
-                                Text(gps.statusText, style = MaterialTheme.typography.labelLarge, color = if (gps.hasFix) StatusGreen else tokens.muted)
+                                val offsetTag = if (cfg.speedOffsetPercent != 0f) {
+                                    " • Sapma: ${if (cfg.speedOffsetPercent > 0f) "+" else ""}${cfg.speedOffsetPercent.roundToInt()}%"
+                                } else ""
+                                Text(
+                                    text = (if (cfg.previewSpeedMode) "Önizleme hızı" else "Canlı GPS hızı") + offsetTag,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.muted
+                                )
                             }
-                            Text(
-                                text = if (gps.hasFix || cfg.previewSpeedMode) "${speedVal.roundToInt()} ${cfg.speedUnit.label}" else "-- ${cfg.speedUnit.label}",
-                                style = MaterialTheme.typography.displayMedium,
-                                color = tokens.primary
-                            )
-                            Text(
-                                text = if (cfg.speedUnit == SpeedUnit.KMH && cfg.previewSpeedMode) "Önizleme hızı" else "Canlı GPS hızı",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = tokens.muted
-                            )
+                            if (cfg.speedLimitEnabled) {
+                                SpeedLimitSignBadge(
+                                    limitKmh = activeLimit,
+                                    roadLabel = telemetry.roadLabel,
+                                    isOverspeed = isOverspeed,
+                                    sizeDp = 64.dp
+                                )
+                            }
                         }
                     }
                     CockpitCard(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Konum Bilgileri", style = MaterialTheme.typography.titleMedium, color = tokens.onSurface)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Konum & Araç Durumu", style = MaterialTheme.typography.titleMedium, color = tokens.onSurface)
+                                val obd = uiState.obdTelemetry
+                                if (obd.isConnected) {
+                                    Text(
+                                        text = buildString {
+                                            obd.batteryVoltage?.let { append("Akü: ${String.format(Locale.US, "%.1fV", it)}") }
+                                            obd.coolantTempC?.let {
+                                                if (isNotEmpty()) append(" • ")
+                                                append("${it}°C")
+                                            }
+                                            if (isEmpty()) append("OBD Bağlı")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = StatusGreen
+                                    )
+                                }
+                            }
                             Text(
                                 text = if (gps.hasFix) {
                                     String.format(Locale.US, "Enlem: %.5f  •  Boylam: %.5f", gps.latitude, gps.longitude)
@@ -258,6 +416,12 @@ fun NavCompassScreen(
                                     Text("HASSASİYET", style = MaterialTheme.typography.labelSmall, color = tokens.muted)
                                     Text(if (gps.hasFix) "±${gps.accuracyMeters.roundToInt()} m" else "--", style = MaterialTheme.typography.titleLarge, color = tokens.onSurface)
                                 }
+                                if (uiState.obdTelemetry.isConnected) {
+                                    Column {
+                                        Text("VİTES", style = MaterialTheme.typography.labelSmall, color = tokens.muted)
+                                        Text(uiState.obdTelemetry.estimatedGear, style = MaterialTheme.typography.titleLarge, color = tokens.onSurface)
+                                    }
+                                }
                             }
                         }
                     }
@@ -271,7 +435,7 @@ fun NavCompassScreen(
                 }
             } else {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(tokens.widgetSpacing)) {
-                    compassCard(Modifier.weight(1.1f).fillMaxWidth())
+                    compassCard(Modifier.weight(1.2f).fillMaxWidth())
                     statsCard(Modifier.weight(1f).fillMaxWidth())
                 }
             }
@@ -542,7 +706,8 @@ fun QuickMessagesScreen(
 @Composable
 fun InThemeBrowserScreen(
     onBack: () -> Unit,
-    initialUrl: String? = null
+    initialUrl: String? = null,
+    isActive: Boolean = true
 ) {
     val tokens = LocalCockpitTokens.current
     val normalizedStart = remember(initialUrl) {
@@ -556,6 +721,17 @@ fun InThemeBrowserScreen(
     }
     var urlInput by remember(normalizedStart) { mutableStateOf(normalizedStart) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var canWebGoBack by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = isActive && canWebGoBack) {
+        val wv = webViewRef
+        if (wv != null && wv.canGoBack()) {
+            wv.goBack()
+            canWebGoBack = wv.canGoBack()
+        } else {
+            onBack()
+        }
+    }
 
     val bookmarks = listOf(
         "Google" to "https://www.google.com",
@@ -661,6 +837,11 @@ fun InThemeBrowserScreen(
                                 } else {
                                     true // Stay strictly inside AKCA CAR!
                                 }
+                            }
+
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                super.onPageFinished(view, url)
+                                canWebGoBack = view?.canGoBack() == true
                             }
                         }
                         loadUrl(urlInput)

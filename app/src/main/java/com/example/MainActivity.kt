@@ -3,6 +3,7 @@ package com.example
 import android.Manifest
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -74,6 +75,14 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         lastInteractionElapsedMs.value = SystemClock.elapsedRealtime()
         viewModel.onAppResumed()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_ESCAPE) {
+            onBackPressedDispatcher.onBackPressed()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 }
 
@@ -158,12 +167,12 @@ private fun AkcaCarRoot(
         }
     }
 
-    BackHandler(enabled = uiState.showScreensaver) {
-        onRecordInteraction()
-        viewModel.dismissScreensaver()
-    }
-
-    BackHandler(enabled = !uiState.showScreensaver && (uiState.currentScreen != AppScreen.DASHBOARD || uiState.isEditMode)) {
+    // Always keep BackHandler active on a home launcher so Android 13-17 predictive back
+    // never drops the callback when transitioning between Dashboard and sub-screens.
+    BackHandler(enabled = true) {
+        if (uiState.showScreensaver) {
+            onRecordInteraction()
+        }
         viewModel.navigateBack()
     }
 
@@ -172,12 +181,20 @@ private fun AkcaCarRoot(
         !uiState.showBootSplash &&
         !uiState.showScreensaver &&
         uiState.config.isLightTheme
+    val hideSystemBars = uiState.config.immersiveFullscreen
     if (!view.isInEditMode) {
         androidx.compose.runtime.SideEffect {
             val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
             val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
             controller.isAppearanceLightStatusBars = useDarkSystemBars
             controller.isAppearanceLightNavigationBars = useDarkSystemBars
+            controller.systemBarsBehavior =
+                androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (hideSystemBars) {
+                controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            }
         }
     }
 
@@ -269,13 +286,20 @@ private fun AkcaCarRoot(
                         onToggleAc = {
                             viewModel.mutateConfig { it.copy(climateAcOn = !it.climateAcOn) }
                         },
-                        onResetTrip = viewModel::resetTripStats
+                        onResetTrip = viewModel::resetTripStats,
+                        onSetFixedShortcut = viewModel::setFixedQuickShortcut,
+                        onClearFixedShortcut = viewModel::clearFixedQuickShortcut,
+                        onConnectObd = viewModel::connectObd,
+                        onDisconnectObd = viewModel::disconnectObd,
+                        onListPairedObd = viewModel::listPairedObdDevices
                     )
 
                     AppScreen.NAV -> NavCompassScreen(
                         uiState = uiState,
                         onBack = viewModel::navigateBack,
-                        onRequestGps = requestGps
+                        onRequestGps = requestGps,
+                        onMutate = viewModel::mutateConfig,
+                        onNotify = viewModel::showMessage
                     )
 
                     AppScreen.MEDIA -> MediaPlayerScreen(
@@ -308,7 +332,8 @@ private fun AkcaCarRoot(
 
                     AppScreen.BROWSER -> InThemeBrowserScreen(
                         onBack = viewModel::navigateBack,
-                        initialUrl = uiState.browserInitialUrl
+                        initialUrl = uiState.browserInitialUrl,
+                        isActive = screen == uiState.currentScreen && !uiState.showScreensaver
                     )
 
                     AppScreen.THEMES -> ThemesGalleryScreen(
@@ -365,7 +390,12 @@ private fun AkcaCarRoot(
                             onRecordInteraction()
                             viewModel.showScreensaverNow()
                         },
-                        onResetAll = viewModel::resetConfig
+                        onResetAll = viewModel::resetConfig,
+                        onSetFixedShortcut = viewModel::setFixedQuickShortcut,
+                        onClearFixedShortcut = viewModel::clearFixedQuickShortcut,
+                        onConnectObd = viewModel::connectObd,
+                        onDisconnectObd = viewModel::disconnectObd,
+                        onListPairedObd = viewModel::listPairedObdDevices
                     )
 
                     AppScreen.APPS -> AppsDrawerScreen(

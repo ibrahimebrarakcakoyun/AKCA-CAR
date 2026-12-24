@@ -71,6 +71,7 @@ import com.example.model.DockAppId
 import com.example.model.DockSlotConfig
 import com.example.model.ThemePreset
 import com.example.model.WidgetId
+import com.example.system.ObdDeviceOption
 import com.example.ui.theme.LocalCockpitTokens
 import com.example.viewmodel.CockpitUiState
 
@@ -124,7 +125,12 @@ fun CustomizerScreen(
     onRequestDefaultLauncher: () -> Unit,
     onPreviewBootSplash: () -> Unit,
     onPreviewScreensaver: () -> Unit,
-    onResetAll: () -> Unit
+    onResetAll: () -> Unit,
+    onSetFixedShortcut: (index: Int, packageName: String, label: String) -> Unit = { _, _, _ -> },
+    onClearFixedShortcut: (index: Int) -> Unit = {},
+    onConnectObd: (address: String, name: String) -> Unit = { _, _ -> },
+    onDisconnectObd: () -> Unit = {},
+    onListPairedObd: () -> List<ObdDeviceOption> = { emptyList() }
 ) {
     val tokens = LocalCockpitTokens.current
     var showDockCustomizer by remember { mutableStateOf(false) }
@@ -184,7 +190,9 @@ fun CustomizerScreen(
                 onMutate = onMutate,
                 onAddExternalShortcut = onAddExternalShortcut,
                 onRemoveShortcutSlot = onRemoveShortcutSlot,
-                onMoveShortcutSlot = onMoveShortcutSlot
+                onMoveShortcutSlot = onMoveShortcutSlot,
+                onSetFixedShortcut = onSetFixedShortcut,
+                onClearFixedShortcut = onClearFixedShortcut
             )
 
             CustomizeTab.SCREENS -> ScreensTab(
@@ -200,7 +208,10 @@ fun CustomizerScreen(
                 onDisableGps = onDisableGps,
                 onVolumeSlider = onVolumeSlider,
                 onMutate = onMutate,
-                onNotify = onNotify
+                onNotify = onNotify,
+                onConnectObd = onConnectObd,
+                onDisconnectObd = onDisconnectObd,
+                onListPairedObd = onListPairedObd
             )
 
             CustomizeTab.SYSTEM -> SystemAndSensorsTab(

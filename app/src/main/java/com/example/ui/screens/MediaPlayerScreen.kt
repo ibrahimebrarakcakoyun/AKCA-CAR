@@ -170,7 +170,8 @@ fun MediaPlayerScreen(
 
         // Default music app target selector strip
         val targetLabel = uiState.config.defaultMusicAppLabel.ifBlank { "Otomatik (Aktif Medya)" }
-        val hasTargetPkg = uiState.config.defaultMusicAppPackage.isNotBlank()
+        val openPkg = uiState.nowPlaying.packageName.ifBlank { uiState.config.defaultMusicAppPackage }
+        val openLabel = if (uiState.nowPlaying.packageName.isNotBlank()) "Uygulamayı Aç" else targetLabel
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -194,11 +195,11 @@ fun MediaPlayerScreen(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                 )
             }
-            if (hasTargetPkg) {
+            if (openPkg.isNotBlank()) {
                 androidx.compose.material3.OutlinedButton(
                     onClick = {
-                        if (!launchAppByPackage(context, uiState.config.defaultMusicAppPackage)) {
-                            onNotify("$targetLabel açılamadı")
+                        if (!launchAppByPackage(context, openPkg)) {
+                            onNotify("$openLabel açılamadı")
                         }
                     },
                     modifier = Modifier.testTag("media_open_default_app_btn")

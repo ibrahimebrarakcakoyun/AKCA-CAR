@@ -280,6 +280,20 @@ fun InlineEditDialogHost(
                         QuickSwitchRow("Canlı GPS Hızı", cfg.gpsSpeedEnabled) { enabled ->
                             if (enabled) onRequestGps() else onDisableGps()
                         }
+                        val sign = if (cfg.speedOffsetPercent > 0f) "+" else ""
+                        Text(
+                            text = "Hız Sapma Kalibrasyonu: $sign${cfg.speedOffsetPercent.roundToInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.primary
+                        )
+                        Slider(
+                            value = cfg.speedOffsetPercent,
+                            valueRange = -15f..15f,
+                            onValueChange = { v -> onMutate { it.copy(speedOffsetPercent = v.roundToInt().toFloat()) } }
+                        )
+                        QuickSwitchRow("Hız Tabelası & Uyarı", cfg.speedLimitEnabled) { enabled ->
+                            onMutate { it.copy(speedLimitEnabled = enabled) }
+                        }
                         QuickSwitchRow("Önizleme Test Hızı", cfg.previewSpeedMode) { enabled ->
                             onMutate { it.copy(previewSpeedMode = enabled) }
                         }
@@ -509,6 +523,27 @@ fun InlineEditDialogHost(
                         Text("Durum: ${uiState.gpsTelemetry.statusText}", style = MaterialTheme.typography.bodyMedium, color = tokens.onSurface)
                         QuickSwitchRow("Canlı GPS Takibi", cfg.gpsSpeedEnabled) { enabled ->
                             if (enabled) onRequestGps() else onDisableGps()
+                        }
+                        Text(
+                            text = "Yazılımsal Sapma: ${cfg.compassOffsetDeg.roundToInt()}°",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.primary
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(-15, -1, 1, 15).forEach { delta ->
+                                QuickChoiceChip(
+                                    label = if (delta > 0) "+${delta}°" else "${delta}°",
+                                    selected = false,
+                                    onClick = {
+                                        onMutate { c ->
+                                            c.copy(compassOffsetDeg = (c.compassOffsetDeg + delta).coerceIn(-180f, 180f))
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                        QuickSwitchRow("Sürüşte GPS ile Hizala", cfg.compassAutoGpsAlign) { enabled ->
+                            onMutate { it.copy(compassAutoGpsAlign = enabled) }
                         }
                         widgetActionBar()
                     }

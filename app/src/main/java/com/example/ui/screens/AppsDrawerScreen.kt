@@ -121,7 +121,7 @@ fun AppsDrawerScreen(
 
     LaunchedEffect(refreshKey) {
         isLoadingApps = true
-        installedApps = loadInstalledApps(context)
+        installedApps = loadInstalledApps(context, forceRefresh = refreshKey > 0)
         isLoadingApps = false
     }
 
