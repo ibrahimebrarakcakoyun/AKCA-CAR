@@ -1285,18 +1285,36 @@ fun SpeedAndSafetyTab(
                         add("${sl.limitKmh} km/s")
                         if (sl.roadLabel.isNotBlank()) add(sl.roadLabel)
                         if (sl.countryCode.isNotBlank()) add(sl.countryCode)
-                        if (sl.isFromLiveMap) add(if (sl.isExplicitSign) "Harita Tabelası" else "Yol Sınıfı")
+                        if (sl.isFromLiveMap) {
+                            if (sl.roadClassLabel.isNotBlank()) add(sl.roadClassLabel)
+                            add(if (sl.isExplicitSign) "Harita Tabelası" else "Yol Sınıfı")
+                        }
                     }.joinToString(" • ")
-                    Text(
-                        text = when {
-                            sl.isFromLiveMap -> "Otomatik Durum: Canlı GPS ($metaParts)"
-                            sl.isOfflineFallback -> "Otomatik Durum: Offline ($metaParts)"
-                            else -> "Otomatik Durum: GPS sinyali bekleniyor"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.onSurface,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                    )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = when {
+                                sl.isFromLiveMap -> "Otomatik Durum: Canlı GPS ($metaParts)"
+                                sl.isOfflineFallback -> "Otomatik Durum: Offline ($metaParts)"
+                                else -> "Otomatik Durum: ${sl.roadLabel.ifBlank { "GPS sinyali bekleniyor" }}"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.onSurface
+                        )
+                        val detailParts = buildList {
+                            if (sl.roadName.isNotBlank()) add(sl.roadName)
+                            if (sl.reasonHint.isNotBlank()) add(sl.reasonHint)
+                        }.joinToString(" • ")
+                        if (detailParts.isNotBlank() && sl.isFromLiveMap) {
+                            Text(
+                                text = detailParts,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tokens.muted
+                            )
+                        }
+                    }
                 }
                 Text("Yol Ortamı (Dünya Geneli)", style = MaterialTheme.typography.labelLarge, color = tokens.primary)
                 FlowRow(
@@ -1312,7 +1330,7 @@ fun SpeedAndSafetyTab(
                     }
                 }
                 Text(
-                    text = "Otomatik mod, çevredeki sokak/ışık/yerleşim yoğunluğuna göre şehir içi veya uzun yolu dünya genelinde algılar.",
+                    text = "Otomatik mod; mahalle/yerleşim sınırı, sokak/kavşak yoğunluğu, kaldırım/geçit ve gerçek fiziki orta refüj geometrisini birlikte analiz eder. Tek yönlü şehir içi cadde ve bulvarlar bölünmüş yol sayılmaz.",
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.muted
                 )
@@ -1330,7 +1348,7 @@ fun SpeedAndSafetyTab(
                     }
                 }
                 Text(
-                    text = "Haritada açık hız tabelası girilmemiş bölünmüş şehir içi bulvarlarda kullanılır; açık tabela varsa her zaman tabela esas alınır.",
+                    text = "Yalnızca açık hız tabelası olmayan şehir içi ana arter/çevre yollarında (D-400, D-817 vb.) kullanılır. Normal şehir içi yollar, caddeler ve bulvarlar varsayılan olarak 50 km/s gösterilir.",
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.muted
                 )

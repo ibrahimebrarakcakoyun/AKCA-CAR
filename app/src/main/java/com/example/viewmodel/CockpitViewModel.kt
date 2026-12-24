@@ -94,7 +94,7 @@ data class CockpitUiState(
     val isConfigLoaded: Boolean = false,
     val showScreensaver: Boolean = false,
     val obdTelemetry: ObdTelemetry = ObdTelemetry(),
-    val roadSpeedLimit: RoadSpeedLimitInfo = RoadSpeedLimitInfo(90, "DEVLET YOLU", false),
+    val roadSpeedLimit: RoadSpeedLimitInfo = RoadSpeedLimitInfo(50, "GPS BEKLENİYOR", false),
     val snackbarMessage: String? = null
 ) {
     val allPresets: List<ThemePreset>

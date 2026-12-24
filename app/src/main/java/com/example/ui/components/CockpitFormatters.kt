@@ -96,7 +96,11 @@ fun resolveDashboardTelemetry(uiState: CockpitUiState): DashboardTelemetrySnapsh
     val limitKmh = if (info.limitKmh > 0) info.limitKmh else cfg.speedLimitFallbackKmh
     val roadLabel = when {
         info.isFromLiveMap -> info.roadLabel
-        info.isOfflineFallback -> if (info.roadLabel.isNotBlank() && info.roadLabel != "OFFLINE") "${info.roadLabel} • OFFLINE" else "OFFLINE"
+        info.isOfflineFallback -> when {
+            info.roadLabel.contains("OFFLINE", ignoreCase = true) -> info.roadLabel
+            info.roadLabel.isNotBlank() -> "${info.roadLabel} • OFFLINE"
+            else -> "OFFLINE"
+        }
         else -> info.roadLabel.ifBlank { "GPS" }
     }
     val overspeed = cfg.speedLimitEnabled && calibrated > limitKmh + cfg.speedLimitToleranceKmh

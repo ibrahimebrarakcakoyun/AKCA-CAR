@@ -1062,7 +1062,7 @@ data class CockpitConfig(
     val screensaverTextSizeSp: Int = 22,
     val speedLimitEnabled: Boolean = true,
     val speedLimitAutoOsm: Boolean = true,
-    val speedLimitFallbackKmh: Int = 90,
+    val speedLimitFallbackKmh: Int = 50,
     val speedLimitToleranceKmh: Int = 5,
     val speedLimitSoundAlert: Boolean = false,
     val roadContextMode: RoadContextMode = RoadContextMode.AUTO,
