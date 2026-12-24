@@ -4,6 +4,7 @@ import android.content.Context
 import android.location.Location
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.util.Log
 import com.example.model.RoadContextMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,28 +32,33 @@ data class RoadSpeedLimitInfo(
 )
 
 /**
- * Worldwide fast-response road speed limit resolver backed by OpenStreetMap Overpass API.
- * - Keeps the latest nearby road polylines (85 m radius) in RAM so turning from a main road onto
- *   a side street switches the speed limit within ~1 second (< 1 ms local matching).
- * - Triggers fresh fetches aggressively (12 m / 2.0 s, or immediately on >= 25° turns).
- * - Respects explicit road-segment speed signs (e.g., 82, 80, 70, 50, 110, 130) verbatim worldwide.
- * - Automatically detects Urban ("Şehir İçi") vs Highway ("Uzun Yol") using country profiles
- *   and Overpass urban context counts, with instant zero-network re-evaluation on mode change.
+ * Worldwide fast-response road speed limit resolver.
+ * - Uses a fast single-statement OpenStreetMap Overpass query across 4 mirror endpoints to avoid
+ *   HTTP 429/504 timeouts, keeping a 95 m road polyline pool in RAM for < 1 ms turn switching.
+ * - Automatically falls back to OSM Nominatim reverse geocoding (~200 ms) if Overpass mirrors
+ *   are temporarily slow or rate-limiting, so an online device never falsely falls back to OFFLINE.
+ * - Only reports OFFLINE when the device genuinely has no internet connection.
  */
 object RoadSpeedLimitService {
+    private const val TAG = "RoadSpeedLimit"
     private const val PREFS_NAME = "akca_speed_limit_cache"
     private const val KEY_TILES = "tiles_v4"
     private const val MAX_PERSISTED_TILES = 800
-    private const val TILE_SCALE = 5500.0 // ~20 m per tile cell for crisp intersections
-    private const val MIN_QUERY_DISTANCE_M = 12f
-    private const val MIN_QUERY_INTERVAL_MS = 2_000L
-    private const val TURN_QUERY_COOLDOWN_MS = 1_500L
-    private const val TURN_ANGLE_TRIGGER_DEG = 25f
-    private const val LOCAL_WAY_POOL_RADIUS_M = 70f
-    private const val LOCAL_MATCH_MAX_DIST_M = 28.0
+    private const val TILE_SCALE = 5500.0 // ~20 m per tile cell
+    private const val MIN_QUERY_DISTANCE_M = 35f
+    private const val MIN_QUERY_INTERVAL_MS = 5_000L
+    private const val TURN_QUERY_COOLDOWN_MS = 4_000L
+    private const val RETRY_AFTER_FAIL_MS = 4_500L
+    private const val TURN_ANGLE_TRIGGER_DEG = 28f
+    private const val LOCAL_WAY_POOL_RADIUS_M = 85f
+    private const val LOCAL_POOL_REFRESH_AT_M = 48f
+    private const val LOCAL_MATCH_MAX_DIST_M = 30.0
+    private const val USER_AGENT = "AkcaCarLauncher/1.0 (https://akcacar.app; android)"
 
     private val OVERPASS_ENDPOINTS = listOf(
         "https://overpass-api.de/api/interpreter",
+        "https://lz4.overpass-api.de/api/interpreter",
+        "https://overpass.private.coffee/api/interpreter",
         "https://overpass.kumi.systems/api/interpreter"
     )
 
@@ -139,7 +145,6 @@ object RoadSpeedLimitService {
         val countryCode: String
     )
 
-    /** Lightweight cached polyline way kept in RAM for sub-millisecond turn & lane switching. */
     private data class CachedWayGeom(
         val pointsLat: DoubleArray,
         val pointsLon: DoubleArray,
@@ -159,10 +164,9 @@ object RoadSpeedLimitService {
     private data class LocalWayPool(
         val centerLat: Double,
         val centerLon: Double,
+        val fetchedAtMs: Long,
         val ways: List<CachedWayGeom>,
-        val urbanStreetsCount: Int,
-        val urbanLanduseCount: Int,
-        val urbanSignalsCount: Int,
+        val nearbyUrbanStreets: Int,
         val fallbackCountryCode: String
     )
 
@@ -183,6 +187,10 @@ object RoadSpeedLimitService {
     private var lastQueryBearing: Float? = null
     @Volatile
     private var lastQueryMs: Long = 0L
+    @Volatile
+    private var lastFetchFailed: Boolean = false
+    @Volatile
+    private var preferredEndpointIdx: Int = 0
     @Volatile
     private var diskLoaded = false
 
@@ -236,22 +244,22 @@ object RoadSpeedLimitService {
         }
     }
 
+    /**
+     * Checks active network transport without strictly requiring NET_CAPABILITY_VALIDATED,
+     * which can stay false on car head units, hotspots, and some carrier networks even when
+     * HTTPS traffic succeeds.
+     */
     fun isNetworkAvailable(context: Context): Boolean = runCatching {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return false
         val active = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(active) ?: return false
         caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-    }.getOrElse {
-        runCatching {
-            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-                ?: return@getOrElse false
-            val active = cm.activeNetwork ?: return@getOrElse false
-            val caps = cm.getNetworkCapabilities(active) ?: return@getOrElse false
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        }.getOrDefault(false)
-    }
+            (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
+    }.getOrDefault(false)
 
     private fun tileKey(lat: Double, lon: Double): String {
         val rLat = (lat * TILE_SCALE).roundToInt()
@@ -321,33 +329,34 @@ object RoadSpeedLimitService {
                 contextMode = contextMode,
                 urbanDividedLimitKmh = urbanDividedLimitKmh
             )
-            // Keep refreshing in background as the car moves near pool edge
-            val needPoolRefresh = online && (forceRefresh || distFromPool >= 42f)
+            val needPoolRefresh = online && (forceRefresh || distFromPool >= LOCAL_POOL_REFRESH_AT_M)
             if (!needPoolRefresh) {
                 return instantInfo
             }
-            // Start background fetch if not already running; still return instant match immediately
-            if (shouldTriggerNetworkQuery(lat, lon, bearingDegrees, forceRefresh = false) && fetchInFlight.compareAndSet(false, true)) {
+            if (shouldTriggerNetworkQuery(lat, lon, bearingDegrees, forceRefresh) && fetchInFlight.compareAndSet(false, true)) {
                 markQueryStarted(lat, lon, bearingDegrees)
                 val fetched = try {
                     withContext(Dispatchers.IO) {
-                        fetchPoolFromOverpass(context, lat, lon, bearingDegrees, localProfile.code)
+                        fetchOnlineSnapshot(context, lat, lon, bearingDegrees, localProfile.code)
                     }
                 } finally {
                     fetchInFlight.set(false)
                 }
                 if (fetched != null) {
+                    lastFetchFailed = false
                     lastResolvedSnapshot = fetched
                     lastResolvedWasLive = true
                     tileCache[key] = fetched
                     persistTileCache(context)
                     return evaluateSnapshot(fetched, isFromLiveMap = true, isOfflineFallback = false, contextMode, urbanDividedLimitKmh)
+                } else {
+                    lastFetchFailed = true
                 }
             }
             return instantInfo
         }
 
-        // 2) Offline path (disk cache fallback)
+        // 2) Device genuinely has NO internet -> offline cache / profile fallback
         if (!online) {
             val cached = tileCache[key]
             return if (cached != null) {
@@ -376,7 +385,7 @@ object RoadSpeedLimitService {
             }
         }
 
-        // 3) Check whether we should fetch a fresh 85 m road pool from Overpass
+        // 3) Online: avoid overlapping / rapid-fire requests that cause HTTP 429
         if (!shouldTriggerNetworkQuery(lat, lon, bearingDegrees, forceRefresh)) {
             return tileCache[key]?.let {
                 lastResolvedSnapshot = it
@@ -389,35 +398,39 @@ object RoadSpeedLimitService {
 
         val fetchedSnap = try {
             withContext(Dispatchers.IO) {
-                fetchPoolFromOverpass(context, lat, lon, bearingDegrees, localProfile.code)
+                fetchOnlineSnapshot(context, lat, lon, bearingDegrees, localProfile.code)
             }
         } finally {
             fetchInFlight.set(false)
         }
 
         return if (fetchedSnap != null) {
+            lastFetchFailed = false
             lastResolvedSnapshot = fetchedSnap
             lastResolvedWasLive = true
             tileCache[key] = fetchedSnap
             persistTileCache(context)
             evaluateSnapshot(fetchedSnap, isFromLiveMap = true, isOfflineFallback = false, contextMode, urbanDividedLimitKmh)
         } else {
-            tileCache[key]?.let {
-                lastResolvedSnapshot = it
-                lastResolvedWasLive = false
-                evaluateSnapshot(it, isFromLiveMap = false, isOfflineFallback = true, contextMode, urbanDividedLimitKmh)
-            } ?: RoadSpeedLimitInfo(
-                limitKmh = when (contextMode) {
-                    RoadContextMode.URBAN -> localProfile.urbanNormal
-                    RoadContextMode.HIGHWAY -> localProfile.ruralSingle
-                    RoadContextMode.AUTO -> fallbackKmh
-                },
-                roadLabel = "GPS HAZIR",
-                isFromLiveMap = false,
-                isOfflineFallback = true,
-                isUrban = contextMode == RoadContextMode.URBAN,
-                countryCode = localProfile.code
-            )
+            lastFetchFailed = true
+            // IMPORTANT: Device IS online! Never falsely show OFFLINE when servers briefly rate-limit/timeout.
+            val prev = tileCache[key] ?: lastResolvedSnapshot
+            if (prev != null) {
+                evaluateSnapshot(prev, isFromLiveMap = true, isOfflineFallback = false, contextMode, urbanDividedLimitKmh)
+            } else {
+                RoadSpeedLimitInfo(
+                    limitKmh = when (contextMode) {
+                        RoadContextMode.URBAN -> localProfile.urbanNormal
+                        RoadContextMode.HIGHWAY -> localProfile.ruralSingle
+                        RoadContextMode.AUTO -> fallbackKmh
+                    },
+                    roadLabel = "BAĞLANIYOR",
+                    isFromLiveMap = false,
+                    isOfflineFallback = false,
+                    isUrban = contextMode == RoadContextMode.URBAN,
+                    countryCode = localProfile.code
+                )
+            }
         }
     }
 
@@ -431,6 +444,9 @@ object RoadSpeedLimitService {
         val prevLat = lastQueryLat ?: return true
         val prevLon = lastQueryLon ?: return true
         val elapsed = System.currentTimeMillis() - lastQueryMs
+        if (lastFetchFailed) {
+            return elapsed >= RETRY_AFTER_FAIL_MS
+        }
         val prevBearing = lastQueryBearing
         val turnedSharply = bearingDegrees != null && prevBearing != null &&
             bearingDiffDeg(bearingDegrees, prevBearing) >= TURN_ANGLE_TRIGGER_DEG
@@ -452,26 +468,27 @@ object RoadSpeedLimitService {
         return out[0]
     }
 
-    private fun fetchPoolFromOverpass(
+    /**
+     * Tries fast single-statement Overpass mirrors first (rotated by preferredEndpointIdx),
+     * then falls back immediately to OSM Nominatim reverse geocoding (~200 ms) so live road
+     * class / urban-vs-highway / country code works even if Overpass is rate-limiting.
+     */
+    private fun fetchOnlineSnapshot(
         context: Context,
         lat: Double,
         lon: Double,
         bearingDegrees: Float?,
         fallbackCountryCode: String
     ): RoadSegmentSnapshot? {
-        // Fetch 85 m radius of drivable roads so turns into side streets resolve immediately in RAM
-        val query = buildString {
-            append("[out:json][timeout:6];")
-            append("way(around:85,$lat,$lon)[\"highway\"~\"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|service)$\"]->.near;")
-            append(".near out tags geom 28;")
-            append("way(around:160,$lat,$lon)[\"highway\"~\"^(residential|living_street|pedestrian)$\"];out count;")
-            append("way(around:140,$lat,$lon)[\"landuse\"~\"^(residential|commercial|retail)$\"];out count;")
-            append("node(around:200,$lat,$lon)[\"highway\"~\"^(traffic_signals|crossing)$\"];out count;")
-        }
+        val query = "[out:json][timeout:8];way(around:95,$lat,$lon)[\"highway\"~\"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|service)$\"];out tags geom 30;"
         val encoded = URLEncoder.encode(query, "UTF-8")
-        for (endpoint in OVERPASS_ENDPOINTS) {
+        val startIdx = preferredEndpointIdx
+        for (offset in OVERPASS_ENDPOINTS.indices) {
+            val idx = (startIdx + offset) % OVERPASS_ENDPOINTS.size
+            val endpoint = OVERPASS_ENDPOINTS[idx]
             val pool = fetchPoolFromEndpoint(endpoint, encoded, lat, lon, fallbackCountryCode)
             if (pool != null) {
+                preferredEndpointIdx = idx
                 localWayPool = pool
                 return matchFromPool(pool, lat, lon, bearingDegrees)?.also { snap ->
                     tileCache[tileKey(lat, lon)] = snap
@@ -479,8 +496,76 @@ object RoadSpeedLimitService {
                 }
             }
         }
-        return null
+        // All Overpass mirrors failed or throttled -> fast Nominatim reverse geocode fallback
+        return fetchFromNominatimFallback(lat, lon, fallbackCountryCode)
     }
+
+    private fun fetchFromNominatimFallback(
+        lat: Double,
+        lon: Double,
+        fallbackCountryCode: String
+    ): RoadSegmentSnapshot? = runCatching {
+        val url = URL("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=$lat&lon=$lon&zoom=17&addressdetails=1")
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 4000
+            readTimeout = 5000
+            requestMethod = "GET"
+            setRequestProperty("User-Agent", USER_AGENT)
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                Log.w(TAG, "Nominatim HTTP $code")
+                return@runCatching null
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val json = JSONObject(body)
+            val category = json.optString("category", "")
+            val type = json.optString("type", "")
+            val address = json.optJSONObject("address")
+            val roadName = (address?.optString("road") ?: json.optString("name", "")).lowercase()
+            val countryCode = address?.optString("country_code")?.uppercase()
+                ?.takeIf { it.length == 2 && PROFILE_BY_CODE.containsKey(it) }
+                ?: fallbackCountryCode
+
+            val highway = if (category == "highway" && type.isNotBlank() && type !in NON_DRIVABLE_HIGHWAYS) {
+                type
+            } else {
+                when {
+                    roadName.contains("otoyol") || roadName.contains("motorway") -> "motorway"
+                    roadName.contains("bulvar") || roadName.contains("boulevard") -> "primary"
+                    roadName.contains("cadde") || roadName.contains("avenue") -> "secondary"
+                    roadName.contains("sokak") || roadName.contains("street") -> "residential"
+                    else -> "unclassified"
+                }
+            }
+
+            val hasUrbanPlace = address != null && (
+                address.optString("city").isNotBlank() ||
+                    address.optString("town").isNotBlank() ||
+                    address.optString("suburb").isNotBlank() ||
+                    address.optString("neighbourhood").isNotBlank() ||
+                    address.optString("quarter").isNotBlank()
+                )
+            val isUrbanDetected = hasUrbanPlace ||
+                highway in setOf("residential", "living_street", "service") ||
+                URBAN_NAME_KEYWORDS.any { roadName.contains(it) }
+            val isDivided = highway == "trunk" || highway == "motorway" || roadName.contains("bulvar")
+
+            RoadSegmentSnapshot(
+                explicitLimitKmh = null,
+                zoneType = "",
+                highway = highway,
+                isDivided = isDivided,
+                isUrbanDetected = isUrbanDetected && highway != "motorway" && highway != "motorway_link",
+                roadRef = "",
+                countryCode = countryCode
+            )
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
 
     private fun fetchPoolFromEndpoint(
         endpoint: String,
@@ -491,34 +576,34 @@ object RoadSpeedLimitService {
     ): LocalWayPool? = runCatching {
         val url = URL("$endpoint?data=$encodedQuery")
         val conn = (url.openConnection() as HttpURLConnection).apply {
-            connectTimeout = 4000
-            readTimeout = 5500
+            connectTimeout = 4500
+            readTimeout = 7000
             requestMethod = "GET"
-            setRequestProperty("User-Agent", "AKCA-CAR-Launcher/1.0")
+            setRequestProperty("User-Agent", USER_AGENT)
+            setRequestProperty("Accept", "application/json")
         }
         try {
-            if (conn.responseCode !in 200..299) return@runCatching null
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                Log.w(TAG, "Overpass $endpoint HTTP $code")
+                return@runCatching null
+            }
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             val elements = JSONObject(body).optJSONArray("elements") ?: return@runCatching null
             if (elements.length() == 0) return@runCatching null
 
-            val ways = ArrayList<CachedWayGeom>(24)
-            val counts = mutableListOf<Int>()
+            val ways = ArrayList<CachedWayGeom>(30)
+            var nearbyUrbanStreets = 0
 
             for (i in 0 until elements.length()) {
                 val el = elements.optJSONObject(i) ?: continue
-                val type = el.optString("type", "")
-                if (type == "count") {
-                    val ct = el.optJSONObject("tags")
-                    val total = ct?.optString("total")?.toIntOrNull()
-                        ?: ((ct?.optString("ways")?.toIntOrNull() ?: 0) + (ct?.optString("nodes")?.toIntOrNull() ?: 0))
-                    counts.add(total)
-                    continue
-                }
-                if (type != "way") continue
+                if (el.optString("type", "") != "way") continue
                 val tags = el.optJSONObject("tags") ?: continue
                 val highway = tags.optString("highway", "")
                 if (highway.isBlank() || highway in NON_DRIVABLE_HIGHWAYS) continue
+                if (highway in setOf("residential", "living_street", "service")) {
+                    nearbyUrbanStreets++
+                }
 
                 val geom = el.optJSONArray("geometry") ?: continue
                 val n = geom.length()
@@ -585,15 +670,16 @@ object RoadSpeedLimitService {
             LocalWayPool(
                 centerLat = centerLat,
                 centerLon = centerLon,
+                fetchedAtMs = System.currentTimeMillis(),
                 ways = ways,
-                urbanStreetsCount = counts.getOrElse(0) { 0 },
-                urbanLanduseCount = counts.getOrElse(1) { 0 },
-                urbanSignalsCount = counts.getOrElse(2) { 0 },
+                nearbyUrbanStreets = nearbyUrbanStreets,
                 fallbackCountryCode = fallbackCountryCode
             )
         } finally {
             conn.disconnect()
         }
+    }.onFailure {
+        Log.w(TAG, "Overpass $endpoint error: ${it.javaClass.simpleName}: ${it.message}")
     }.getOrNull()
 
     private fun matchFromPool(
@@ -620,16 +706,13 @@ object RoadSpeedLimitService {
                 bearingDiffDeg(bearingDegrees, segBearing)
             } else null
 
-            // Prefer road whose orientation aligns with current driving direction at intersections
             val alignPenalty = when {
                 diffDeg == null -> 0.0
                 way.isOnewayForward && diffDeg > 110f -> 35.0
                 way.isOnewayReverse && diffDeg < 70f -> 35.0
-                // Soft penalty for perpendicular cross-streets once the vehicle commits to the turn
                 diffDeg in 55f..125f -> 10.0
                 else -> 0.0
             }
-            // Slightly favor main carriageways over parallel service alleys until the car actually turns in
             val servicePenalty = if (way.highway == "service") 5.5 else 0.0
             val score = rawDist + alignPenalty + servicePenalty
             val isBackward = diffDeg != null && diffDeg > 90f
@@ -657,11 +740,8 @@ object RoadSpeedLimitService {
         val chosenExplicit = if (chosen === bestExpWay) bestExpLimit else bestExplicit
 
         var totalUrbanScore = chosen.wayUrbanScore
-        if (pool.urbanStreetsCount >= 3) totalUrbanScore += 2
-        if (pool.urbanStreetsCount >= 8) totalUrbanScore += 2
-        if (pool.urbanLanduseCount >= 1) totalUrbanScore += 2
-        if (pool.urbanSignalsCount >= 1) totalUrbanScore += 1
-        if (pool.urbanSignalsCount >= 3) totalUrbanScore += 2
+        if (pool.nearbyUrbanStreets >= 2) totalUrbanScore += 2
+        if (pool.nearbyUrbanStreets >= 5) totalUrbanScore += 2
 
         val isUrbanDetected = when {
             chosen.highway == "motorway" || chosen.highway == "motorway_link" -> false
@@ -800,9 +880,7 @@ object RoadSpeedLimitService {
     ): Pair<Double, Float?> {
         val n = lats.size
         if (n == 0) return 999.0 to null
-        if (n == 1) {
-            return distanceMeters(lat, lon, lats[0], lons[0]).toDouble() to null
-        }
+        if (n == 1) return distanceMeters(lat, lon, lats[0], lons[0]).toDouble() to null
         var minDist = Double.MAX_VALUE
         var bestBearing: Float? = null
         for (j in 0 until n - 1) {
