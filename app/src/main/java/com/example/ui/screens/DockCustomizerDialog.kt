@@ -440,9 +440,39 @@ fun DockCustomizerDialog(
                         Text("${config.dockIconSizeDp} dp", style = MaterialTheme.typography.labelMedium, color = tokens.primary)
                     }
                     Slider(
-                        value = config.dockIconSizeDp.toFloat().coerceIn(40f, 68f),
+                        value = config.dockIconSizeDp.toFloat().coerceIn(36f, 72f),
                         onValueChange = { v -> onMutate { it.copy(dockIconSizeDp = v.toInt()) } },
-                        valueRange = 40f..68f
+                        valueRange = 36f..72f
+                    )
+                }
+
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Alt Çubuk Dikey Dolgu", style = MaterialTheme.typography.bodyMedium, color = tokens.onSurface)
+                        Text("${config.dockVerticalPaddingDp} dp", style = MaterialTheme.typography.labelMedium, color = tokens.primary)
+                    }
+                    Slider(
+                        value = config.dockVerticalPaddingDp.toFloat().coerceIn(2f, 16f),
+                        onValueChange = { v -> onMutate { it.copy(dockVerticalPaddingDp = v.toInt()) } },
+                        valueRange = 2f..16f
+                    )
+                }
+
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Simge Aralığı", style = MaterialTheme.typography.bodyMedium, color = tokens.onSurface)
+                        Text("${config.dockItemSpacingDp} dp", style = MaterialTheme.typography.labelMedium, color = tokens.primary)
+                    }
+                    Slider(
+                        value = config.dockItemSpacingDp.toFloat().coerceIn(0f, 20f),
+                        onValueChange = { v -> onMutate { it.copy(dockItemSpacingDp = v.toInt()) } },
+                        valueRange = 0f..20f
                     )
                 }
             }

@@ -73,18 +73,24 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import androidx.compose.foundation.isSystemInDarkTheme
 import com.example.R
 import com.example.model.ClusterCenterMode
 import com.example.model.CockpitConfig
+import com.example.model.DockSlotConfig
 import com.example.model.SpeedUnit
 import com.example.system.launchAppByPackage
 import com.example.ui.components.CarBrandLogoGraphic
+import com.example.ui.components.CarSilhouetteFxOverlay
+import com.example.ui.components.GearBadgePill
 import com.example.ui.components.OverspeedWarningBanner
+import com.example.ui.components.SignatureThemeDockBar
 import com.example.ui.components.SpeedLimitSignBadge
 import com.example.ui.components.bearingToShortTurkishDir
 import com.example.ui.components.formatClockTime
 import com.example.ui.components.formatTurkishDate
 import com.example.ui.components.resolveDashboardTelemetry
+import com.example.ui.components.resolveLightsOn
 import com.example.ui.theme.LocalCockpitTokens
 import com.example.viewmodel.CockpitUiState
 import java.util.Locale
@@ -125,6 +131,8 @@ fun DigitalClusterDashboard(
     onAccent: (Long) -> Unit = {},
     onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit = {},
     onSetFixedShortcut: (Int, String, String) -> Unit = { _, _, _ -> },
+    onDockSlotClick: (DockSlotConfig) -> Unit = {},
+    onCustomizeDock: () -> Unit = {},
     onNotify: (String) -> Unit = {}
 ) {
     val config = uiState.config
@@ -224,6 +232,8 @@ fun DigitalClusterDashboard(
 
             if (showRoadBackdrop) {
                 val roadAlpha = if (config.clusterCenterMode == ClusterCenterMode.CAR_ROAD) 1f else 0.34f
+                val isDark = isSystemInDarkTheme()
+                val lightsOn = resolveLightsOn(config, isDark, uiState.currentTimeMillis)
                 Box(
                     modifier = Modifier
                         .offset(x = bezelLeft, y = bezelTop)
@@ -236,15 +246,25 @@ fun DigitalClusterDashboard(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().alpha(roadAlpha)
                     )
+                    CarSilhouetteFxOverlay(
+                        speedKmh = telemetry.calibratedKmh,
+                        lightsOn = lightsOn,
+                        leftDoorOpen = config.vehicleLeftDoorOpen,
+                        rightDoorOpen = config.vehicleRightDoorOpen,
+                        trunkOpen = config.vehicleTrunkOpen,
+                        hazardsOn = config.vehicleHazardsOn,
+                        accent = accent,
+                        modifier = Modifier.fillMaxSize()
+                    )
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    0f to Color.Black.copy(alpha = 0.94f),
-                                    0.32f to Color.Black.copy(alpha = 0.48f),
+                                    0f to Color.Black.copy(alpha = 0.88f),
+                                    0.32f to Color.Black.copy(alpha = 0.40f),
                                     0.64f to Color.Transparent,
-                                    1f to Color.Black.copy(alpha = 0.85f)
+                                    1f to Color.Black.copy(alpha = 0.72f)
                                 )
                             )
                     )
@@ -254,10 +274,10 @@ fun DigitalClusterDashboard(
                             .background(
                                 Brush.horizontalGradient(
                                     0f to Color.Black,
-                                    0.24f to Color.Black.copy(alpha = 0.55f),
-                                    0.36f to Color.Transparent,
-                                    0.64f to Color.Transparent,
-                                    0.76f to Color.Black.copy(alpha = 0.55f),
+                                    0.22f to Color.Black.copy(alpha = 0.48f),
+                                    0.35f to Color.Transparent,
+                                    0.65f to Color.Transparent,
+                                    0.78f to Color.Black.copy(alpha = 0.48f),
                                     1f to Color.Black
                                 )
                             )
@@ -531,6 +551,15 @@ fun DigitalClusterDashboard(
                         maxLines = 1,
                         softWrap = false
                     )
+                    if (telemetry.gearText.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        GearBadgePill(
+                            gearText = telemetry.gearText,
+                            isEstimated = telemetry.isGearEstimated,
+                            accent = accent,
+                            compact = true
+                        )
+                    }
                     if (config.previewSpeedMode) {
                         Spacer(Modifier.height(2.dp))
                         Text("ÖNİZLEME", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = Color(0xFFF59E0B), maxLines = 1)
@@ -603,8 +632,8 @@ fun DigitalClusterDashboard(
                 )
             }
 
-            // Bottom bar: 2 Fixed Shortcuts | Media Controls | 2 Fixed Shortcuts
-            val bottomBandH = (h - bezelBot).coerceAtLeast(58.dp)
+            // Bottom bar: Unified customizable dock + media controls (same apps & sizes across all non-focus themes)
+            val bottomBandH = (h - bezelBot).coerceAtLeast(62.dp)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -613,20 +642,21 @@ fun DigitalClusterDashboard(
                     .height(bottomBandH)
                     .padding(horizontal = 42.dp)
             ) {
-                BottomShortcutMediaBar(
-                    uiState = uiState,
+                SignatureThemeDockBar(
+                    items = config.dockItems,
+                    iconShape = config.iconShape,
+                    iconSizeDp = config.dockIconSizeDp,
+                    verticalPaddingDp = config.dockVerticalPaddingDp,
+                    itemSpacingDp = config.dockItemSpacingDp,
+                    showLabels = config.showDockLabels,
+                    isPlaying = uiState.isMediaPlaying,
                     accent = accent,
-                    musicAppPkg = musicAppPkg,
+                    onSlotClick = onDockSlotClick,
+                    onCustomizeDock = onCustomizeDock,
                     onOpenMedia = onOpenMedia,
                     onPrevTrack = onPrevTrack,
                     onPlayPause = onPlayPause,
-                    onNextTrack = onNextTrack,
-                    onAssignShortcut = { idx -> pickingShortcutSlot = idx },
-                    onOpenMusicApp = {
-                        if (musicAppPkg.isNotBlank()) launchAppByPackage(context, musicAppPkg) else onOpenMedia()
-                    },
-                    onNotify = onNotify,
-                    playSize = (bottomBandH - 12.dp).coerceIn(48.dp, 54.dp)
+                    onNextTrack = onNextTrack
                 )
             }
         }

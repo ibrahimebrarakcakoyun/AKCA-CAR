@@ -106,6 +106,12 @@ enum class RoadContextMode(val label: String) {
     HIGHWAY("Uzun Yol")
 }
 
+enum class VehicleLightsMode(val label: String) {
+    AUTO_NIGHT("Oto Gece"),
+    ON("Açık"),
+    OFF("Kapalı")
+}
+
 enum class WidgetId(val label: String, val subtitle: String) {
     CLOCK("Saat ve Tarih", "Büyük dijital saat ve tarih"),
     SPEED("Hız Göstergesi", "Canlı GPS veya test hız kadranı"),
@@ -1004,6 +1010,8 @@ data class CockpitConfig(
     ),
     val dockItems: List<DockSlotConfig> = DockSlotConfig.defaultList(),
     val dockIconSizeDp: Int = 48,
+    val dockVerticalPaddingDp: Int = 7,
+    val dockItemSpacingDp: Int = 6,
     val driverName: String = "Sürücü",
     val carModel: String = "AKCA CAR Kokpit",
     val showGreeting: Boolean = true,
@@ -1065,11 +1073,22 @@ data class CockpitConfig(
     val speedLimitFallbackKmh: Int = 50,
     val speedLimitToleranceKmh: Int = 5,
     val speedLimitSoundAlert: Boolean = false,
+    val speedLimitRefreshIntervalSec: Int = 3,
     val roadContextMode: RoadContextMode = RoadContextMode.AUTO,
     val urbanDividedLimitKmh: Int = 82,
+    val gearIndicatorEnabled: Boolean = true,
+    val forwardGearCount: Int = 5,
+    val reverseGearCount: Int = 1,
+    val showNeutralWhenStopped: Boolean = true,
+    val vehicleLightsMode: VehicleLightsMode = VehicleLightsMode.AUTO_NIGHT,
+    val vehicleLeftDoorOpen: Boolean = false,
+    val vehicleRightDoorOpen: Boolean = false,
+    val vehicleTrunkOpen: Boolean = false,
+    val vehicleHazardsOn: Boolean = false,
     val obdDeviceAddress: String = "",
     val obdDeviceName: String = "",
-    val obdAutoConnect: Boolean = false
+    val obdAutoConnect: Boolean = false,
+    val guideDismissedVersion: Int = 0
 ) {
     val effectiveShortcutItems: List<DockSlotConfig>
         get() = shortcutItems.ifEmpty { shortcutApps.map { DockSlotConfig.forBuiltIn(it) } }
@@ -1153,6 +1172,8 @@ data class CockpitConfig(
         put("dockApps", JSONArray(dockApps.map { it.name }))
         put("dockItems", JSONArray(dockItems.map { it.toJson(includeLocalUri = true) }))
         put("dockIconSizeDp", dockIconSizeDp)
+        put("dockVerticalPaddingDp", dockVerticalPaddingDp)
+        put("dockItemSpacingDp", dockItemSpacingDp)
         put("driverName", driverName)
         put("carModel", carModel)
         put("showGreeting", showGreeting)
@@ -1214,11 +1235,18 @@ data class CockpitConfig(
         put("speedLimitFallbackKmh", speedLimitFallbackKmh)
         put("speedLimitToleranceKmh", speedLimitToleranceKmh)
         put("speedLimitSoundAlert", speedLimitSoundAlert)
+        put("speedLimitRefreshIntervalSec", speedLimitRefreshIntervalSec)
         put("roadContextMode", roadContextMode.name)
         put("urbanDividedLimitKmh", urbanDividedLimitKmh)
+        put("gearIndicatorEnabled", gearIndicatorEnabled)
+        put("forwardGearCount", forwardGearCount)
+        put("reverseGearCount", reverseGearCount)
+        put("showNeutralWhenStopped", showNeutralWhenStopped)
+        put("vehicleLightsMode", vehicleLightsMode.name)
         put("obdDeviceAddress", obdDeviceAddress)
         put("obdDeviceName", obdDeviceName)
         put("obdAutoConnect", obdAutoConnect)
+        put("guideDismissedVersion", guideDismissedVersion)
     }
 
     companion object {
@@ -1315,7 +1343,9 @@ data class CockpitConfig(
                 shortcutItems = parsedShortcutItems,
                 dockApps = parsedDock,
                 dockItems = parsedDockItems,
-                dockIconSizeDp = json.optInt("dockIconSizeDp", base.dockIconSizeDp).coerceIn(40, 68),
+                dockIconSizeDp = json.optInt("dockIconSizeDp", base.dockIconSizeDp).coerceIn(36, 72),
+                dockVerticalPaddingDp = json.optInt("dockVerticalPaddingDp", base.dockVerticalPaddingDp).coerceIn(2, 16),
+                dockItemSpacingDp = json.optInt("dockItemSpacingDp", base.dockItemSpacingDp).coerceIn(0, 20),
                 driverName = json.optString("driverName", base.driverName).take(24),
                 carModel = json.optString("carModel", base.carModel).take(32),
                 showGreeting = json.optBoolean("showGreeting", base.showGreeting),
@@ -1383,11 +1413,18 @@ data class CockpitConfig(
                 speedLimitFallbackKmh = json.optInt("speedLimitFallbackKmh", base.speedLimitFallbackKmh).coerceIn(20, 140),
                 speedLimitToleranceKmh = json.optInt("speedLimitToleranceKmh", base.speedLimitToleranceKmh).coerceIn(0, 20),
                 speedLimitSoundAlert = json.optBoolean("speedLimitSoundAlert", base.speedLimitSoundAlert),
+                speedLimitRefreshIntervalSec = json.optInt("speedLimitRefreshIntervalSec", base.speedLimitRefreshIntervalSec).coerceIn(2, 15),
                 roadContextMode = readEnum("roadContextMode", RoadContextMode.entries.toTypedArray(), base.roadContextMode),
                 urbanDividedLimitKmh = json.optInt("urbanDividedLimitKmh", base.urbanDividedLimitKmh).coerceIn(40, 110),
+                gearIndicatorEnabled = json.optBoolean("gearIndicatorEnabled", base.gearIndicatorEnabled),
+                forwardGearCount = json.optInt("forwardGearCount", base.forwardGearCount).coerceIn(4, 8),
+                reverseGearCount = json.optInt("reverseGearCount", base.reverseGearCount).coerceIn(1, 2),
+                showNeutralWhenStopped = json.optBoolean("showNeutralWhenStopped", base.showNeutralWhenStopped),
+                vehicleLightsMode = readEnum("vehicleLightsMode", VehicleLightsMode.entries.toTypedArray(), base.vehicleLightsMode),
                 obdDeviceAddress = json.optString("obdDeviceAddress", base.obdDeviceAddress),
                 obdDeviceName = json.optString("obdDeviceName", base.obdDeviceName).take(40),
-                obdAutoConnect = json.optBoolean("obdAutoConnect", base.obdAutoConnect)
+                obdAutoConnect = json.optBoolean("obdAutoConnect", base.obdAutoConnect),
+                guideDismissedVersion = json.optInt("guideDismissedVersion", base.guideDismissedVersion)
             )
         }
     }

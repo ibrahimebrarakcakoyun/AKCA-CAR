@@ -33,7 +33,8 @@ data class RoadSpeedLimitInfo(
     val isPhysicallyDivided: Boolean = false,
     val roadClassLabel: String = "",
     val roadName: String = "",
-    val reasonHint: String = ""
+    val reasonHint: String = "",
+    val connectionType: String = ""
 )
 
 /**
@@ -60,13 +61,12 @@ object RoadSpeedLimitService {
     private const val AREA_TILE_SCALE = 275.0 // ~400 m per settlement area cell
     private const val AREA_CACHE_TTL_MS = 30L * 60L * 1000L
     private const val AREA_QUERY_MIN_INTERVAL_MS = 6_000L
-    private const val MIN_QUERY_DISTANCE_M = 35f
-    private const val MIN_QUERY_INTERVAL_MS = 5_000L
-    private const val TURN_QUERY_COOLDOWN_MS = 4_000L
-    private const val RETRY_AFTER_FAIL_MS = 4_500L
-    private const val TURN_ANGLE_TRIGGER_DEG = 28f
+    private const val DEFAULT_REFRESH_INTERVAL_SEC = 3
+    private const val TURN_QUERY_COOLDOWN_MS = 1_500L
+    private const val RETRY_AFTER_FAIL_MS = 2_500L
+    private const val OFFLINE_PROBE_INTERVAL_MS = 8_000L
+    private const val TURN_ANGLE_TRIGGER_DEG = 25f
     private const val LOCAL_WAY_POOL_RADIUS_M = 95f
-    private const val LOCAL_POOL_REFRESH_AT_M = 50f
     private const val LOCAL_MATCH_MAX_DIST_M = 30.0
     private const val USER_AGENT = "AkcaCarLauncher/1.0 (https://akcacar.app; android)"
 
@@ -264,6 +264,12 @@ object RoadSpeedLimitService {
     @Volatile
     private var lastFetchFailed: Boolean = false
     @Volatile
+    private var lastWireProbeSuccess: Boolean = false
+    @Volatile
+    private var lastConnectionType: String = ""
+    @Volatile
+    private var lastOfflineProbeMs: Long = 0L
+    @Volatile
     private var preferredEndpointIdx: Int = 0
     @Volatile
     private var diskLoaded = false
@@ -334,21 +340,47 @@ object RoadSpeedLimitService {
     }
 
     /**
-     * Checks active network transport without strictly requiring NET_CAPABILITY_VALIDATED,
-     * which can stay false on car head units, hotspots, and some carrier networks even when
-     * HTTPS traffic succeeds.
+     * Detects active internet transport across ALL multimedia-relevant links:
+     * Wi-Fi, Bluetooth tethering, USB tethering, Ethernet, VPN, and Cellular.
+     * Checks both `activeNetwork` and `allNetworks` without requiring `NET_CAPABILITY_VALIDATED`,
+     * since SIM-less car head units tethered via Wi-Fi or Bluetooth often keep `VALIDATED` false.
      */
-    fun isNetworkAvailable(context: Context): Boolean = runCatching {
+    fun detectNetworkInfo(context: Context): Pair<Boolean, String> = runCatching {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return false
-        val active = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(active) ?: return false
-        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
-    }.getOrDefault(false)
+            ?: return false to ""
+        val candidates = buildList {
+            cm.activeNetwork?.let { add(it) }
+            @Suppress("DEPRECATION")
+            cm.allNetworks.forEach { if (it !in this) add(it) }
+        }
+        var fallbackTransport: String? = null
+        for (network in candidates) {
+            val caps = cm.getNetworkCapabilities(network) ?: continue
+            val transportLabel = when {
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) -> "Bluetooth"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_USB) -> "USB"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobil"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+                else -> null
+            } ?: continue
+
+            if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                return true to transportLabel
+            }
+            // Some BT/USB tethering stacks on Android head units omit NET_CAPABILITY_INTERNET
+            if (fallbackTransport == null &&
+                (transportLabel == "Bluetooth" || transportLabel == "USB" || transportLabel == "Wi-Fi" || transportLabel == "Ethernet")
+            ) {
+                fallbackTransport = transportLabel
+            }
+        }
+        if (fallbackTransport != null) return true to fallbackTransport
+        false to ""
+    }.getOrDefault(false to "")
+
+    fun isNetworkAvailable(context: Context): Boolean = detectNetworkInfo(context).first
 
     private fun tileKey(lat: Double, lon: Double): String {
         val rLat = (lat * TILE_SCALE).roundToInt()
@@ -377,7 +409,8 @@ object RoadSpeedLimitService {
             isFromLiveMap = lastResolvedWasLive,
             isOfflineFallback = !lastResolvedWasLive,
             contextMode = contextMode,
-            urbanDividedLimitKmh = urbanDividedLimitKmh
+            urbanDividedLimitKmh = urbanDividedLimitKmh,
+            connectionType = lastConnectionType
         )
     }
 
@@ -392,7 +425,8 @@ object RoadSpeedLimitService {
             isFromLiveMap = true,
             isOfflineFallback = false,
             contextMode = contextMode,
-            urbanDividedLimitKmh = urbanDividedLimitKmh
+            urbanDividedLimitKmh = urbanDividedLimitKmh,
+            connectionType = lastConnectionType
         )
     }
 
@@ -404,11 +438,22 @@ object RoadSpeedLimitService {
         bearingDegrees: Float? = null,
         contextMode: RoadContextMode = RoadContextMode.AUTO,
         urbanDividedLimitKmh: Int = 82,
+        refreshIntervalSec: Int = DEFAULT_REFRESH_INTERVAL_SEC,
         forceRefresh: Boolean = false
     ): RoadSpeedLimitInfo? {
         initPersistentCache(context)
         val key = tileKey(lat, lon)
-        val online = isNetworkAvailable(context)
+        val (transportUp, transportLabel) = detectNetworkInfo(context)
+        val now = System.currentTimeMillis()
+        val effectiveConnLabel = when {
+            transportUp -> transportLabel
+            lastWireProbeSuccess -> "Wi-Fi/BT"
+            else -> ""
+        }
+        val effectivelyOnline = transportUp || lastWireProbeSuccess
+        val allowOfflineProbe = !transportUp && (forceRefresh || now - lastOfflineProbeMs >= OFFLINE_PROBE_INTERVAL_MS)
+        val safeIntervalMs = refreshIntervalSec.coerceIn(2, 15) * 1000L
+
         val localProfile = profileForLocation(lat, lon)
         val cachedArea = getFreshAreaContext(lat, lon)
 
@@ -421,25 +466,30 @@ object RoadSpeedLimitService {
 
         if (instantSnap != null) {
             lastResolvedSnapshot = instantSnap
-            lastResolvedWasLive = online
+            lastResolvedWasLive = effectivelyOnline
+            lastConnectionType = effectiveConnLabel
             tileCache[key] = instantSnap
             val instantInfo = evaluateSnapshot(
                 snap = instantSnap,
-                isFromLiveMap = online,
-                isOfflineFallback = !online,
+                isFromLiveMap = effectivelyOnline,
+                isOfflineFallback = !effectivelyOnline,
                 contextMode = contextMode,
-                urbanDividedLimitKmh = urbanDividedLimitKmh
+                urbanDividedLimitKmh = urbanDividedLimitKmh,
+                connectionType = effectiveConnLabel
             )
             // Refresh settlement AreaContext if missing/stale (cached ~400 m, rate-limited 6 s)
-            val needAreaRefresh = online && cachedArea == null &&
-                (System.currentTimeMillis() - lastAreaQueryMs >= AREA_QUERY_MIN_INTERVAL_MS)
-            val needPoolRefresh = online && (forceRefresh || distFromPool >= LOCAL_POOL_REFRESH_AT_M)
+            val needAreaRefresh = (effectivelyOnline || allowOfflineProbe) && cachedArea == null &&
+                (now - lastAreaQueryMs >= maxOf(AREA_QUERY_MIN_INTERVAL_MS, safeIntervalMs))
+            // Pure TIME-BASED refresh: always refreshes after refreshIntervalSec even at low speed or after turning
+            val needTimeRefresh = (effectivelyOnline || allowOfflineProbe) &&
+                shouldTriggerNetworkQuery(bearingDegrees, safeIntervalMs, forceRefresh)
 
-            if (!needPoolRefresh && !needAreaRefresh) {
+            if (!needTimeRefresh && !needAreaRefresh) {
                 return instantInfo
             }
             if (needAreaRefresh && areaFetchInFlight.compareAndSet(false, true)) {
-                lastAreaQueryMs = System.currentTimeMillis()
+                lastAreaQueryMs = now
+                if (!transportUp) lastOfflineProbeMs = now
                 val fetchedArea = try {
                     withContext(Dispatchers.IO) {
                         fetchAreaContextFromNominatim(lat, lon, localProfile.code)
@@ -448,6 +498,9 @@ object RoadSpeedLimitService {
                     areaFetchInFlight.set(false)
                 }
                 if (fetchedArea != null) {
+                    lastWireProbeSuccess = true
+                    val activeConn = if (transportUp) transportLabel else "Wi-Fi/BT"
+                    lastConnectionType = activeConn
                     areaContextCache[areaTileKey(lat, lon)] = fetchedArea
                     val refined = pool?.let { matchFromPool(it, lat, lon, bearingDegrees, fetchedArea) }
                     if (refined != null) {
@@ -455,12 +508,13 @@ object RoadSpeedLimitService {
                         lastResolvedWasLive = true
                         tileCache[key] = refined
                         persistTileCache(context)
-                        return evaluateSnapshot(refined, isFromLiveMap = true, isOfflineFallback = false, contextMode, urbanDividedLimitKmh)
+                        return evaluateSnapshot(refined, isFromLiveMap = true, isOfflineFallback = false, contextMode, urbanDividedLimitKmh, activeConn)
                     }
                 }
             }
-            if (needPoolRefresh && shouldTriggerNetworkQuery(lat, lon, bearingDegrees, forceRefresh) && fetchInFlight.compareAndSet(false, true)) {
+            if (needTimeRefresh && fetchInFlight.compareAndSet(false, true)) {
                 markQueryStarted(lat, lon, bearingDegrees)
+                if (!transportUp) lastOfflineProbeMs = now
                 val fetched = try {
                     withContext(Dispatchers.IO) {
                         fetchOnlineSnapshot(context, lat, lon, bearingDegrees, localProfile.code)
@@ -470,25 +524,30 @@ object RoadSpeedLimitService {
                 }
                 if (fetched != null) {
                     lastFetchFailed = false
+                    lastWireProbeSuccess = true
+                    val activeConn = if (transportUp) transportLabel else "Wi-Fi/BT"
+                    lastConnectionType = activeConn
                     lastResolvedSnapshot = fetched
                     lastResolvedWasLive = true
                     tileCache[key] = fetched
                     persistTileCache(context)
-                    return evaluateSnapshot(fetched, isFromLiveMap = true, isOfflineFallback = false, contextMode, urbanDividedLimitKmh)
+                    return evaluateSnapshot(fetched, isFromLiveMap = true, isOfflineFallback = false, contextMode, urbanDividedLimitKmh, activeConn)
                 } else {
                     lastFetchFailed = true
+                    if (!transportUp) lastWireProbeSuccess = false
                 }
             }
             return instantInfo
         }
 
-        // 2) Device genuinely has NO internet -> offline cache / profile fallback
-        if (!online) {
+        // 2) No active transport AND not time for a throttled wire probe -> offline cache / profile fallback
+        if (!transportUp && !allowOfflineProbe) {
             val cached = tileCache[key]
             return if (cached != null) {
                 lastResolvedSnapshot = cached
                 lastResolvedWasLive = false
-                evaluateSnapshot(cached, isFromLiveMap = false, isOfflineFallback = true, contextMode, urbanDividedLimitKmh)
+                lastConnectionType = ""
+                evaluateSnapshot(cached, isFromLiveMap = false, isOfflineFallback = true, contextMode, urbanDividedLimitKmh, "")
             } else {
                 val offlineLimit = when (contextMode) {
                     RoadContextMode.URBAN -> localProfile.urbanNormal
@@ -507,21 +566,24 @@ object RoadSpeedLimitService {
                     isUrban = contextMode == RoadContextMode.URBAN,
                     isExplicitSign = false,
                     countryCode = localProfile.code,
-                    reasonHint = "İnternet bağlantısı yok"
+                    reasonHint = "Wi-Fi / Bluetooth / mobil internet yok",
+                    connectionType = ""
                 )
             }
         }
 
-        // 3) Online: avoid overlapping / rapid-fire requests that cause HTTP 429
-        if (!shouldTriggerNetworkQuery(lat, lon, bearingDegrees, forceRefresh)) {
+        // 3) Online (or throttled BT/Wi-Fi probe): avoid overlapping requests
+        if (transportUp && !shouldTriggerNetworkQuery(bearingDegrees, safeIntervalMs, forceRefresh)) {
             return tileCache[key]?.let {
                 lastResolvedSnapshot = it
                 lastResolvedWasLive = true
-                evaluateSnapshot(it, isFromLiveMap = true, isOfflineFallback = false, contextMode, urbanDividedLimitKmh)
+                lastConnectionType = effectiveConnLabel
+                evaluateSnapshot(it, isFromLiveMap = true, isOfflineFallback = false, contextMode, urbanDividedLimitKmh, effectiveConnLabel)
             }
         }
         if (!fetchInFlight.compareAndSet(false, true)) return null
         markQueryStarted(lat, lon, bearingDegrees)
+        if (!transportUp) lastOfflineProbeMs = now
 
         val fetchedSnap = try {
             withContext(Dispatchers.IO) {
@@ -533,16 +595,30 @@ object RoadSpeedLimitService {
 
         return if (fetchedSnap != null) {
             lastFetchFailed = false
+            lastWireProbeSuccess = true
+            val activeConn = if (transportUp) transportLabel else "Wi-Fi/BT"
+            lastConnectionType = activeConn
             lastResolvedSnapshot = fetchedSnap
             lastResolvedWasLive = true
             tileCache[key] = fetchedSnap
             persistTileCache(context)
-            evaluateSnapshot(fetchedSnap, isFromLiveMap = true, isOfflineFallback = false, contextMode, urbanDividedLimitKmh)
+            evaluateSnapshot(fetchedSnap, isFromLiveMap = true, isOfflineFallback = false, contextMode, urbanDividedLimitKmh, activeConn)
         } else {
             lastFetchFailed = true
+            if (!transportUp) {
+                lastWireProbeSuccess = false
+                lastConnectionType = ""
+            }
             val prev = tileCache[key] ?: lastResolvedSnapshot
             if (prev != null) {
-                evaluateSnapshot(prev, isFromLiveMap = true, isOfflineFallback = false, contextMode, urbanDividedLimitKmh)
+                evaluateSnapshot(
+                    prev,
+                    isFromLiveMap = transportUp,
+                    isOfflineFallback = !transportUp,
+                    contextMode,
+                    urbanDividedLimitKmh,
+                    if (transportUp) transportLabel else ""
+                )
             } else {
                 RoadSpeedLimitInfo(
                     limitKmh = when (contextMode) {
@@ -550,26 +626,29 @@ object RoadSpeedLimitService {
                         RoadContextMode.HIGHWAY -> localProfile.ruralSingle
                         RoadContextMode.AUTO -> fallbackKmh
                     },
-                    roadLabel = "BAĞLANIYOR",
+                    roadLabel = if (transportUp) "BAĞLANIYOR" else "OFFLINE",
                     isFromLiveMap = false,
-                    isOfflineFallback = false,
+                    isOfflineFallback = !transportUp,
                     isUrban = contextMode == RoadContextMode.URBAN,
                     countryCode = localProfile.code,
-                    reasonHint = "Harita sunucusuna bağlanılıyor"
+                    reasonHint = if (transportUp) "Harita sunucusuna bağlanılıyor ($transportLabel)" else "İnternet bağlantısı yok",
+                    connectionType = if (transportUp) transportLabel else ""
                 )
             }
         }
     }
 
+    /**
+     * Pure time-based query trigger (in seconds, NOT meters traveled),
+     * with faster cooldown on sharp turns (>= 25°) so road changes are caught immediately.
+     */
     private fun shouldTriggerNetworkQuery(
-        lat: Double,
-        lon: Double,
         bearingDegrees: Float?,
+        refreshIntervalMs: Long,
         forceRefresh: Boolean
     ): Boolean {
         if (forceRefresh) return true
-        val prevLat = lastQueryLat ?: return true
-        val prevLon = lastQueryLon ?: return true
+        if (lastQueryMs == 0L) return true
         val elapsed = System.currentTimeMillis() - lastQueryMs
         if (lastFetchFailed) {
             return elapsed >= RETRY_AFTER_FAIL_MS
@@ -578,8 +657,7 @@ object RoadSpeedLimitService {
         val turnedSharply = bearingDegrees != null && prevBearing != null &&
             bearingDiffDeg(bearingDegrees, prevBearing) >= TURN_ANGLE_TRIGGER_DEG
         if (turnedSharply && elapsed >= TURN_QUERY_COOLDOWN_MS) return true
-        if (elapsed < MIN_QUERY_INTERVAL_MS) return false
-        return distanceMeters(prevLat, prevLon, lat, lon) >= MIN_QUERY_DISTANCE_M
+        return elapsed >= refreshIntervalMs
     }
 
     private fun markQueryStarted(lat: Double, lon: Double, bearingDegrees: Float?) {
@@ -1343,7 +1421,8 @@ object RoadSpeedLimitService {
         isFromLiveMap: Boolean,
         isOfflineFallback: Boolean,
         contextMode: RoadContextMode,
-        urbanDividedLimitKmh: Int
+        urbanDividedLimitKmh: Int,
+        connectionType: String = ""
     ): RoadSpeedLimitInfo {
         val profile = profileForCode(snap.countryCode)
         val effectiveUrban = when (contextMode) {
@@ -1391,7 +1470,8 @@ object RoadSpeedLimitService {
             isPhysicallyDivided = snap.isPhysicallyDivided,
             roadClassLabel = classLabel,
             roadName = snap.roadName,
-            reasonHint = snap.reasonHint
+            reasonHint = snap.reasonHint,
+            connectionType = connectionType
         )
     }
 

@@ -179,18 +179,25 @@ class MediaControllerHelper(private val context: Context) {
 
     fun isMusicActive(): Boolean = audioManager?.isMusicActive == true
 
-    fun sendMediaKey(keyCode: Int, targetPackage: String = "") {
+    fun sendMediaKey(
+        keyCode: Int,
+        targetPackage: String = "",
+        strictTargetOnly: Boolean = false
+    ): Boolean {
         val pkg = targetPackage.trim()
-        if (pkg.isNotEmpty() && sendTargetedMediaButton(pkg, keyCode)) {
-            return
+        if (pkg.isNotEmpty()) {
+            val sent = sendTargetedMediaButton(pkg, keyCode)
+            if (sent || strictTargetOnly) return sent
         }
-        val am = audioManager ?: return
-        runCatching {
+        if (strictTargetOnly) return false
+        val am = audioManager ?: return false
+        return runCatching {
             val down = KeyEvent(KeyEvent.ACTION_DOWN, keyCode)
             val up = KeyEvent(KeyEvent.ACTION_UP, keyCode)
             am.dispatchMediaKeyEvent(down)
             am.dispatchMediaKeyEvent(up)
-        }
+            true
+        }.getOrDefault(false)
     }
 
     private fun sendTargetedMediaButton(targetPackage: String, keyCode: Int): Boolean {

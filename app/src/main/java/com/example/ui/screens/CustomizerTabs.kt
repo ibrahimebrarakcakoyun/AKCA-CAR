@@ -3,6 +3,9 @@ package com.example.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -11,6 +14,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -35,6 +39,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Upload
@@ -81,12 +87,15 @@ import com.example.ui.components.DockSlotIconVisual
 import com.example.ui.components.shapeForIconStyle
 import com.example.model.RoadContextMode
 import com.example.model.SpeedUnit
+import com.example.model.VehicleLightsMode
 import com.example.model.WidgetId
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothConnected
 import com.example.system.ObdDeviceOption
 import com.example.ui.components.CockpitCard
 import com.example.ui.components.ObdDevicePickerDialog
+import com.example.ui.components.gearBandsLabel
+import com.example.ui.components.resolveDashboardTelemetry
 import com.example.ui.theme.LocalCockpitTokens
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusGreen
@@ -104,6 +113,102 @@ private fun SectionHeader(title: String) {
         color = tokens.onSurface,
         fontWeight = FontWeight.SemiBold
     )
+}
+
+@Composable
+private fun CollapsibleSectionCard(
+    title: String,
+    subtitle: String? = null,
+    badge: String? = null,
+    badgeColor: Color? = null,
+    leadingIcon: @Composable (() -> Unit)? = null,
+    initiallyExpanded: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val tokens = LocalCockpitTokens.current
+    var expanded by remember(title) { mutableStateOf(initiallyExpanded) }
+    val resolvedBadgeColor = badgeColor ?: tokens.primary
+
+    CockpitCard(modifier = Modifier.fillMaxWidth(), contentPadding = 12) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (leadingIcon != null) leadingIcon()
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = tokens.onSurface,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (!badge.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = resolvedBadgeColor.copy(alpha = 0.16f)
+                                ) {
+                                    Text(
+                                        text = badge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = resolvedBadgeColor,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (!subtitle.isNullOrBlank() && !expanded) {
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = if (expanded) "Daralt" else "Genişlet",
+                    tint = if (expanded) tokens.primary else tokens.muted,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(),
+                exit = shrinkVertically()
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, start = 4.dp, end = 4.dp, bottom = 2.dp),
+                    content = content
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -442,9 +547,11 @@ fun AppearanceTab(
         )
     }
 
-    CockpitCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionHeader("Ana Vurgu Rengi")
+    CollapsibleSectionCard(
+        title = "Ana Vurgu Rengi",
+        subtitle = "Tema vurgu tonunu seçin",
+        initiallyExpanded = true
+    ) {
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -469,11 +576,13 @@ fun AppearanceTab(
                     }
                 }
             }
-        }
     }
 
-    CockpitCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    CollapsibleSectionCard(
+        title = "İkincil Renk & Arka Plan",
+        subtitle = "Gradyan ve zemin rengi",
+        initiallyExpanded = false
+    ) {
             SectionHeader("İkincil Renk (Gradyan)")
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -521,12 +630,13 @@ fun AppearanceTab(
                     }
                 }
             }
-        }
     }
 
-    CockpitCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionHeader("Duvar Kağıdı")
+    CollapsibleSectionCard(
+        title = "Duvar Kağıdı",
+        subtitle = "Hazır arkaplan veya galeri fotoğrafı",
+        initiallyExpanded = false
+    ) {
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -579,12 +689,13 @@ fun AppearanceTab(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Galeriden Kendi Fotoğrafını Seç")
             }
-        }
     }
 
-    CockpitCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionHeader("Kartlar & Işık Efektleri")
+    CollapsibleSectionCard(
+        title = "Kartlar & Işık Efektleri",
+        subtitle = "Karartma, saydamlık, köşe ve parlama",
+        initiallyExpanded = false
+    ) {
             LabeledSlider(
                 label = "Duvar Kağıdı Karartma",
                 valueText = "${(cfg.wallpaperDim * 100).roundToInt()}%",
@@ -618,7 +729,6 @@ fun AppearanceTab(
                 checked = cfg.ambientGlowEnabled,
                 onCheckedChange = { checked -> onMutate { it.copy(ambientGlowEnabled = checked) } }
             )
-        }
     }
 }
 
@@ -630,9 +740,11 @@ fun LayoutTab(
     val cfg = uiState.config
     val tokens = LocalCockpitTokens.current
 
-    CockpitCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionHeader("Auto-Layout (Otomatik Ekran Uyumu)")
+    CollapsibleSectionCard(
+        title = "Auto-Layout (Otomatik Ekran Uyumu)",
+        subtitle = cfg.layoutMode.label,
+        initiallyExpanded = true
+    ) {
             Text(
                 text = "Her multimedya boyutuna (7\"-12.3\", yatay, kare, dikey) otomatik uyum sağlar. İsterseniz yerleşimi sabitleyebilirsiniz.",
                 style = MaterialTheme.typography.bodySmall,
@@ -691,12 +803,13 @@ fun LayoutTab(
                     }
                 }
             }
-        }
     }
 
-    CockpitCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionHeader("Ana Panel & Izgara")
+    CollapsibleSectionCard(
+        title = "Ana Panel & Izgara",
+        subtitle = if (cfg.unifiedHeroStage) "Birleşik panel" else "Ayrı widget kartları",
+        initiallyExpanded = false
+    ) {
             SwitchRow(
                 label = "Birleşik Ana Panel (Saat + Hız)",
                 subtitle = "Kapatırsanız saat ve hız ayrı widget kartlarına bölünür ve serbestçe sıralanır",
@@ -721,12 +834,13 @@ fun LayoutTab(
                 checked = cfg.immersiveFullscreen,
                 onCheckedChange = { checked -> onMutate { it.copy(immersiveFullscreen = checked) } }
             )
-        }
     }
 
-    CockpitCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionHeader("Ölçek & Boşluklar")
+    CollapsibleSectionCard(
+        title = "Ölçek & Boşluklar",
+        subtitle = "%${(cfg.uiScale * 100).roundToInt()} • ${cfg.widgetSpacingDp} dp",
+        initiallyExpanded = false
+    ) {
             LabeledSlider(
                 label = "Metin & Gösterge Ölçeği",
                 valueText = "${(cfg.uiScale * 100).roundToInt()}%",
@@ -740,11 +854,13 @@ fun LayoutTab(
                 value = cfg.widgetSpacingDp.toFloat(),
                 range = 6f..20f
             ) { v -> onMutate { it.copy(widgetSpacingDp = v.roundToInt()) } }
-        }
     }
 
-    CockpitCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    CollapsibleSectionCard(
+        title = "Dock Konumu & Boyutları",
+        subtitle = "${cfg.dockPosition.label} • ${cfg.dockIconSizeDp} dp simge",
+        initiallyExpanded = false
+    ) {
             SectionHeader("Dock Konumu")
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -794,7 +910,33 @@ fun LayoutTab(
                 checked = cfg.showDockLabels,
                 onCheckedChange = { checked -> onMutate { it.copy(showDockLabels = checked) } }
             )
-        }
+
+            SectionHeader("Dock Boyutları (Tüm Temalar)")
+            Text(
+                text = "Eklediğiniz dock uygulamaları ve boyut ayarları tüm temalarda sabit kalır (odak temaları hariç).",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.muted
+            )
+            LabeledSlider(
+                label = "Simge Boyutu",
+                valueText = "${cfg.dockIconSizeDp} dp",
+                value = cfg.dockIconSizeDp.toFloat().coerceIn(36f, 72f),
+                range = 36f..72f
+            ) { v -> onMutate { it.copy(dockIconSizeDp = v.roundToInt()) } }
+
+            LabeledSlider(
+                label = "Alt Çubuk Dikey Dolgu",
+                valueText = "${cfg.dockVerticalPaddingDp} dp",
+                value = cfg.dockVerticalPaddingDp.toFloat().coerceIn(2f, 16f),
+                range = 2f..16f
+            ) { v -> onMutate { it.copy(dockVerticalPaddingDp = v.roundToInt()) } }
+
+            LabeledSlider(
+                label = "Simge Aralığı",
+                valueText = "${cfg.dockItemSpacingDp} dp",
+                value = cfg.dockItemSpacingDp.toFloat().coerceIn(0f, 20f),
+                range = 0f..20f
+            ) { v -> onMutate { it.copy(dockItemSpacingDp = v.roundToInt()) } }
     }
 }
 
@@ -1232,9 +1374,13 @@ fun SpeedAndSafetyTab(
     val cfg = uiState.config
     val tokens = LocalCockpitTokens.current
 
-    CockpitCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionHeader("Canlı GPS Hız Ölçer & Sapma Ayarı")
+    CollapsibleSectionCard(
+        title = "Canlı GPS Hız Ölçer & Sapma Ayarı",
+        subtitle = uiState.gpsTelemetry.statusText,
+        badge = if (uiState.gpsTelemetry.hasFix) "AKTİF" else null,
+        badgeColor = StatusGreen,
+        initiallyExpanded = true
+    ) {
             SwitchRow(
                 label = uiState.gpsTelemetry.statusText,
                 subtitle = "Hız, rakım, yön ve yolculuk verisi için cihaz GPS'ini kullanır",
@@ -1260,13 +1406,15 @@ fun SpeedAndSafetyTab(
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.muted
             )
-        }
     }
 
     // Traffic Sign Speed Limit & Overspeed Warning card (strictly automatic: online GPS, offline cache)
-    CockpitCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionHeader("Hız Tabelası & Aşırı Hız Uyarısı")
+    CollapsibleSectionCard(
+        title = "Hız Tabelası & Aşırı Hız Uyarısı",
+        subtitle = "${cfg.speedLimitRefreshIntervalSec} sn yenileme • ${cfg.roadContextMode.label}",
+        badge = if (cfg.speedLimitEnabled) "${uiState.roadSpeedLimit.limitKmh.takeIf { it > 0 } ?: cfg.speedLimitFallbackKmh}" else "KAPALI",
+        initiallyExpanded = false
+    ) {
             SwitchRow(
                 label = "Hız Tabelasını ve Uyarıyı Göster",
                 subtitle = "İnternette canlı GPS, internet yokken otomatik offline önbellek kullanılır",
@@ -1283,6 +1431,7 @@ fun SpeedAndSafetyTab(
                     val sl = uiState.roadSpeedLimit
                     val metaParts = buildList {
                         add("${sl.limitKmh} km/s")
+                        if (sl.connectionType.isNotBlank()) add(sl.connectionType)
                         if (sl.roadLabel.isNotBlank()) add(sl.roadLabel)
                         if (sl.countryCode.isNotBlank()) add(sl.countryCode)
                         if (sl.isFromLiveMap) {
@@ -1298,7 +1447,8 @@ fun SpeedAndSafetyTab(
                             text = when {
                                 sl.isFromLiveMap -> "Otomatik Durum: Canlı GPS ($metaParts)"
                                 sl.isOfflineFallback -> "Otomatik Durum: Offline ($metaParts)"
-                                else -> "Otomatik Durum: ${sl.roadLabel.ifBlank { "GPS sinyali bekleniyor" }}"
+                                else -> "Otomatik Durum: ${sl.roadLabel.ifBlank { "GPS sinyali bekleniyor" }}" +
+                                    if (sl.connectionType.isNotBlank()) " • ${sl.connectionType}" else ""
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = tokens.onSurface
@@ -1316,6 +1466,24 @@ fun SpeedAndSafetyTab(
                         }
                     }
                 }
+                Text("Sorgu Yenileme Süresi (Saniye)", style = MaterialTheme.typography.labelLarge, color = tokens.primary)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(2, 3, 5, 8).forEach { sec ->
+                        OptionPill(
+                            label = "$sec sn",
+                            selected = cfg.speedLimitRefreshIntervalSec == sec,
+                            onClick = { onMutate { it.copy(speedLimitRefreshIntervalSec = sec) } }
+                        )
+                    }
+                }
+                Text(
+                    text = "Yol değişikliği mesafeye değil süreye bağlı olarak sorgulanır. SIM kartsız multimedyalarda Wi-Fi, Bluetooth, USB veya mobil internet otomatik kullanılır.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.muted
+                )
                 Text("Yol Ortamı (Dünya Geneli)", style = MaterialTheme.typography.labelLarge, color = tokens.primary)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1371,10 +1539,10 @@ fun SpeedAndSafetyTab(
                     onCheckedChange = { on -> onMutate { it.copy(speedLimitSoundAlert = on) } }
                 )
             }
-        }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VehicleObdTab(
     uiState: CockpitUiState,
@@ -1385,29 +1553,26 @@ fun VehicleObdTab(
 ) {
     val cfg = uiState.config
     val tokens = LocalCockpitTokens.current
+    val telemetry = resolveDashboardTelemetry(uiState)
     var showObdPicker by remember { mutableStateOf(false) }
 
     // Real OBD-II Bluetooth ELM327 card
     val obd = uiState.obdTelemetry
-    CockpitCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = if (obd.isConnected) Icons.Filled.BluetoothConnected else Icons.Filled.Bluetooth,
-                        contentDescription = null,
-                        tint = if (obd.isConnected) StatusGreen else tokens.primary
-                    )
-                    SectionHeader("OBD-II Bluetooth Araç Verileri")
-                }
-            }
+    CollapsibleSectionCard(
+        title = "OBD-II Bluetooth Araç Verileri",
+        subtitle = obd.statusText,
+        badge = if (obd.isConnected) "BAĞLI" else null,
+        badgeColor = StatusGreen,
+        leadingIcon = {
+            Icon(
+                imageVector = if (obd.isConnected) Icons.Filled.BluetoothConnected else Icons.Filled.Bluetooth,
+                contentDescription = null,
+                tint = if (obd.isConnected) StatusGreen else tokens.primary,
+                modifier = Modifier.size(20.dp)
+            )
+        },
+        initiallyExpanded = false
+    ) {
             Text(
                 text = obd.statusText,
                 style = MaterialTheme.typography.bodySmall,
@@ -1465,7 +1630,6 @@ fun VehicleObdTab(
                     }
                 }
             }
-        }
     }
 
     if (showObdPicker) {
@@ -1478,17 +1642,138 @@ fun VehicleObdTab(
         )
     }
 
-    CockpitCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SectionHeader("Gösterge Önizleme Testi")
-                Surface(shape = RoundedCornerShape(50), color = StatusAmber.copy(alpha = 0.2f)) {
-                    Text("ÖNİZLEME", style = MaterialTheme.typography.labelSmall, color = StatusAmber, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+    // Speed-based gear estimation card when OBD-II is disconnected
+    CollapsibleSectionCard(
+        title = "Vites Göstergesi (OBD Yokken)",
+        subtitle = "${cfg.forwardGearCount} İleri / ${cfg.reverseGearCount} Geri",
+        badge = if (telemetry.gearText.isNotBlank()) {
+            if (telemetry.isGearEstimated) "V:${telemetry.gearText} • TAHMİNİ" else "V:${telemetry.gearText} • OBD"
+        } else null,
+        initiallyExpanded = true
+    ) {
+            SwitchRow(
+                label = "Hıza Göre Tahmini Vites Göster",
+                subtitle = "OBD bağlı değilken hız aralıklarından vites tahmini yapılır",
+                checked = cfg.gearIndicatorEnabled,
+                onCheckedChange = { on -> onMutate { it.copy(gearIndicatorEnabled = on) } }
+            )
+            if (cfg.gearIndicatorEnabled) {
+                SwitchRow(
+                    label = "Dururken Boş (N) Göster",
+                    checked = cfg.showNeutralWhenStopped,
+                    onCheckedChange = { on -> onMutate { it.copy(showNeutralWhenStopped = on) } }
+                )
+                Text("İleri Vites Sayısı", style = MaterialTheme.typography.labelLarge, color = tokens.primary)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(4, 5, 6, 7, 8).forEach { g ->
+                        OptionPill(
+                            label = "$g İleri",
+                            selected = cfg.forwardGearCount == g,
+                            onClick = { onMutate { it.copy(forwardGearCount = g) } }
+                        )
+                    }
+                }
+                Text("Geri Vites Sayısı", style = MaterialTheme.typography.labelLarge, color = tokens.primary)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(1, 2).forEach { r ->
+                        OptionPill(
+                            label = "$r Geri",
+                            selected = cfg.reverseGearCount == r,
+                            onClick = { onMutate { it.copy(reverseGearCount = r) } }
+                        )
+                    }
+                }
+                Text("Hız - Vites Tablosu (${cfg.forwardGearCount} İleri / ${cfg.reverseGearCount} Geri)", style = MaterialTheme.typography.labelSmall, color = tokens.muted)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    gearBandsLabel(cfg.forwardGearCount).forEach { (range, label) ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = tokens.surface.copy(alpha = 0.72f),
+                            border = BorderStroke(0.75.dp, tokens.muted.copy(alpha = 0.2f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(range, style = MaterialTheme.typography.labelSmall, color = tokens.muted)
+                                Text(label, style = MaterialTheme.typography.labelMedium, color = tokens.onSurface, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
             }
+    }
+
+    // Car silhouette lights, doors, trunk & hazards (honestly labeled manual/preview controls)
+    CollapsibleSectionCard(
+        title = "Araç Silüeti & Işıklar",
+        subtitle = "Park/gece farları, kapı, bagaj ve dörtlü testi",
+        badge = "MANUEL / ÖNİZLEME",
+        badgeColor = StatusAmber,
+        initiallyExpanded = false
+    ) {
+            Text(
+                text = "Standart ELM327 OBD-II kapı, bagaj ve far verisi yayınlamadığı için park lambaları gece/karartmaya göre otomatik yanar; kapı ve dörtlü kontrolleri manuel/önizlemedir.",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.muted
+            )
+            Text("Park / Gece Lambaları", style = MaterialTheme.typography.labelLarge, color = tokens.primary)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                VehicleLightsMode.entries.forEach { mode ->
+                    OptionPill(
+                        label = mode.label,
+                        selected = cfg.vehicleLightsMode == mode,
+                        onClick = { onMutate { it.copy(vehicleLightsMode = mode) } }
+                    )
+                }
+            }
+            Text("Kapı, Bagaj & Dörtlü Testi", style = MaterialTheme.typography.labelLarge, color = tokens.primary)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                OptionPill(
+                    label = if (cfg.vehicleLeftDoorOpen) "Sol Kapı: Açık" else "Sol Kapı",
+                    selected = cfg.vehicleLeftDoorOpen,
+                    onClick = { onMutate { it.copy(vehicleLeftDoorOpen = !it.vehicleLeftDoorOpen) } }
+                )
+                OptionPill(
+                    label = if (cfg.vehicleRightDoorOpen) "Sağ Kapı: Açık" else "Sağ Kapı",
+                    selected = cfg.vehicleRightDoorOpen,
+                    onClick = { onMutate { it.copy(vehicleRightDoorOpen = !it.vehicleRightDoorOpen) } }
+                )
+                OptionPill(
+                    label = if (cfg.vehicleTrunkOpen) "Bagaj: Açık" else "Bagaj",
+                    selected = cfg.vehicleTrunkOpen,
+                    onClick = { onMutate { it.copy(vehicleTrunkOpen = !it.vehicleTrunkOpen) } }
+                )
+                OptionPill(
+                    label = if (cfg.vehicleHazardsOn) "Dörtlü: Açık" else "Dörtlü Flaşör",
+                    selected = cfg.vehicleHazardsOn,
+                    onClick = { onMutate { it.copy(vehicleHazardsOn = !it.vehicleHazardsOn) } }
+                )
+            }
+    }
+
+    CollapsibleSectionCard(
+        title = "Gösterge Önizleme Testi",
+        subtitle = if (cfg.previewSpeedMode) "${cfg.previewSpeedKmh} km/s test aktif" else "Park halinde hız testi",
+        badge = "ÖNİZLEME",
+        badgeColor = StatusAmber,
+        initiallyExpanded = false
+    ) {
             Text(
                 text = "Park halindeyken hız göstergesi tasarımını test etmek için kullanılır. Gerçek GPS verisi değildir.",
                 style = MaterialTheme.typography.bodySmall,
@@ -1507,7 +1792,6 @@ fun VehicleObdTab(
                     range = 0f..220f
                 ) { v -> onMutate { it.copy(previewSpeedKmh = v.roundToInt()) } }
             }
-        }
     }
 }
 
@@ -1519,11 +1803,35 @@ fun SystemAndSensorsTab(
     onCheckAppUpdate: () -> Unit,
     onInstallAppUpdate: () -> Unit,
     onRequestDefaultLauncher: () -> Unit,
-    onResetAll: () -> Unit
+    onResetAll: () -> Unit,
+    onOpenGuide: () -> Unit = {}
 ) {
     val cfg = uiState.config
     val tokens = LocalCockpitTokens.current
     var showResetConfirm by remember { mutableStateOf(false) }
+
+    CockpitCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                Text("Kullanım Rehberi & Yenilikler", style = MaterialTheme.typography.titleMedium, color = tokens.onSurface)
+                Text(
+                    text = "Özelliklerin nerede olduğunu ve nasıl kullanıldığını adım adım görün",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.muted
+                )
+            }
+            OutlinedButton(
+                onClick = onOpenGuide,
+                modifier = Modifier.testTag("open_app_guide_button")
+            ) {
+                Text("Rehberi Aç")
+            }
+        }
+    }
 
     CockpitCard(modifier = Modifier.fillMaxWidth()) {
         Row(

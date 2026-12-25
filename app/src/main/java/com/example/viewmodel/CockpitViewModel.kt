@@ -162,6 +162,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             }
 
             val isDefault = DefaultLauncherHelper.isDefaultLauncher(getApplication())
+            val (netUp, netType) = RoadSpeedLimitService.detectNetworkInfo(getApplication())
             _uiState.update {
                 it.copy(
                     isDefaultLauncher = isDefault,
@@ -170,13 +171,14 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                     isConfigLoaded = true,
                     roadSpeedLimit = RoadSpeedLimitInfo(
                         limitKmh = savedConfig.speedLimitFallbackKmh,
-                        roadLabel = if (RoadSpeedLimitService.isNetworkAvailable(getApplication())) {
+                        roadLabel = if (netUp) {
                             defaultRoadLabelForLimit(savedConfig.speedLimitFallbackKmh)
                         } else {
                             "OFFLINE"
                         },
                         isFromLiveMap = false,
-                        isOfflineFallback = !RoadSpeedLimitService.isNetworkAvailable(getApplication())
+                        isOfflineFallback = !netUp,
+                        connectionType = if (netUp) netType else ""
                     )
                 )
             }
@@ -284,6 +286,33 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                 delay(UPDATE_CHECK_PERIODIC_INTERVAL_MS)
                 if (_uiState.value.availableAppUpdate == null) {
                     checkAppUpdate(silent = true)
+                }
+            }
+        }
+
+        // Pure TIME-BASED speed limit refresh ticker (seconds, NOT meters) so turns & slow crawls update right away
+        viewModelScope.launch {
+            while (true) {
+                val cfg = _uiState.value.config
+                val intervalMs = cfg.speedLimitRefreshIntervalSec.coerceIn(2, 15) * 1000L
+                delay(intervalMs)
+                val state = _uiState.value
+                val gps = state.gpsTelemetry
+                if (cfg.speedLimitEnabled && gps.hasFix) {
+                    val activeBearing = if (gps.speedMps * 3.6f >= 5f) gps.bearingDegrees else null
+                    val info = RoadSpeedLimitService.resolveSpeedLimit(
+                        context = getApplication(),
+                        lat = gps.latitude,
+                        lon = gps.longitude,
+                        fallbackKmh = cfg.speedLimitFallbackKmh,
+                        bearingDegrees = activeBearing,
+                        contextMode = cfg.roadContextMode,
+                        urbanDividedLimitKmh = cfg.urbanDividedLimitKmh,
+                        refreshIntervalSec = cfg.speedLimitRefreshIntervalSec
+                    )
+                    if (info != null) {
+                        _uiState.update { it.copy(roadSpeedLimit = info) }
+                    }
                 }
             }
         }
@@ -1064,23 +1093,105 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun togglePlayPause() {
-        if (_uiState.value.currentTrackIndex >= 0 && _uiState.value.playlist.isNotEmpty()) {
+        val app = getApplication<Application>()
+        val state = _uiState.value
+        val localPlaying = state.currentTrackIndex >= 0 && state.playlist.isNotEmpty() && localPlayer.isPlaying()
+        val extPlaying = (state.hasMediaListenerAccess && externalNowPlaying.isPlaying) ||
+            (!state.hasMediaListenerAccess && state.isMediaPlaying)
+
+        // 1) If local track is actively playing -> pause it
+        if (localPlaying) {
             val nowPlaying = localPlayer.togglePlayPause()
             localNowPlaying = localNowPlaying?.copy(isPlaying = nowPlaying)
             _uiState.update { it.copy(isMediaPlaying = nowPlaying) }
             syncNowPlayingState()
-        } else {
-            val targetPkg = _uiState.value.config.defaultMusicAppPackage
+            return
+        }
+
+        // 2) If an external app is actively playing -> pause that active session
+        if (extPlaying) {
+            val activePkg = externalNowPlaying.packageName.ifBlank { state.config.defaultMusicAppPackage }
             val handled = MediaNotificationListener.dispatchControl(
-                getApplication(),
+                app,
                 MediaControlAction.PLAY_PAUSE,
-                targetPkg
+                activePkg,
+                strictTargetOnly = false
             )
             if (!handled) {
-                mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, targetPkg)
-                _uiState.update { it.copy(isMediaPlaying = !it.isMediaPlaying) }
+                mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE, activePkg, strictTargetOnly = false)
+                _uiState.update { it.copy(isMediaPlaying = false) }
             }
             scheduleMediaRefreshBurst()
+            return
+        }
+
+        // 3) Nothing is currently playing -> start ONLY from the user's DEFAULT music app!
+        val defaultPkg = state.config.defaultMusicAppPackage.trim()
+        val defaultLabel = state.config.defaultMusicAppLabel.ifBlank { "Varsayılan müzik uygulaması" }
+        if (defaultPkg.isNotEmpty()) {
+            val handledBySession = MediaNotificationListener.dispatchControl(
+                app,
+                MediaControlAction.PLAY_PAUSE,
+                defaultPkg,
+                strictTargetOnly = true
+            )
+            val handledByButton = if (!handledBySession) {
+                mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY, defaultPkg, strictTargetOnly = true)
+            } else true
+
+            scheduleMediaRefreshBurst()
+
+            viewModelScope.launch {
+                if (!handledByButton) {
+                    // Default app has no active session/receiver -> open the app directly and nudge play
+                    val launched = launchAppByPackage(app, defaultPkg)
+                    if (launched) {
+                        showMessage("$defaultLabel açılıyor...")
+                        delay(1100L)
+                        MediaNotificationListener.refresh(app, defaultPkg)
+                        val started = MediaNotificationListener.dispatchControl(
+                            app,
+                            MediaControlAction.PLAY_PAUSE,
+                            defaultPkg,
+                            strictTargetOnly = true
+                        )
+                        if (!started) {
+                            mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY, defaultPkg, strictTargetOnly = true)
+                        }
+                        scheduleMediaRefreshBurst()
+                    } else {
+                        showMessage("$defaultLabel açılamadı")
+                    }
+                    return@launch
+                }
+
+                // Targeted command was dispatched -> verify within 850 ms if playback actually began
+                delay(850L)
+                MediaNotificationListener.refresh(app, defaultPkg)
+                val nowActive = (externalNowPlaying.packageName == defaultPkg && externalNowPlaying.isPlaying) ||
+                    mediaHelper.isMusicActive()
+                if (!nowActive) {
+                    val launched = launchAppByPackage(app, defaultPkg)
+                    if (launched) {
+                        showMessage("$defaultLabel başlatılıyor...")
+                        delay(1100L)
+                        MediaNotificationListener.refresh(app, defaultPkg)
+                        MediaNotificationListener.dispatchControl(
+                            app,
+                            MediaControlAction.PLAY_PAUSE,
+                            defaultPkg,
+                            strictTargetOnly = true
+                        )
+                        scheduleMediaRefreshBurst()
+                    }
+                }
+            }
+        } else if (state.playlist.isNotEmpty()) {
+            // No default external app configured: fall back cleanly to the user's own local playlist
+            val idx = state.currentTrackIndex.coerceIn(0, state.playlist.lastIndex)
+            selectTrackAt(idx)
+        } else {
+            showMessage("Önce Ayarlar'dan varsayılan müzik uygulamasını seçin")
         }
     }
 
@@ -1091,14 +1202,31 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             val nextIdx = (cur + 1) % list.size
             selectTrackAt(nextIdx)
         } else {
-            val targetPkg = _uiState.value.config.defaultMusicAppPackage
+            val state = _uiState.value
+            val isCurrentlyPlaying = (state.hasMediaListenerAccess && externalNowPlaying.isPlaying) ||
+                (!state.hasMediaListenerAccess && state.isMediaPlaying)
+            val targetPkg = if (isCurrentlyPlaying) {
+                externalNowPlaying.packageName.ifBlank { state.config.defaultMusicAppPackage }
+            } else {
+                state.config.defaultMusicAppPackage.trim()
+            }
+            if (!isCurrentlyPlaying && targetPkg.isEmpty()) {
+                showMessage("Önce varsayılan müzik uygulamasını seçin")
+                return
+            }
+            val strict = !isCurrentlyPlaying && targetPkg.isNotEmpty()
             val handled = MediaNotificationListener.dispatchControl(
                 getApplication(),
                 MediaControlAction.NEXT,
-                targetPkg
+                targetPkg,
+                strictTargetOnly = strict
             )
             if (!handled) {
-                mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, targetPkg)
+                val sent = mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, targetPkg, strictTargetOnly = strict)
+                if (!sent && strict) {
+                    launchAppByPackage(getApplication(), targetPkg)
+                    showMessage("${state.config.defaultMusicAppLabel.ifBlank { "Müzik uygulaması" }} açılıyor...")
+                }
             }
             scheduleMediaRefreshBurst()
         }
@@ -1115,14 +1243,31 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             val prevIdx = if (cur - 1 < 0) list.lastIndex else cur - 1
             selectTrackAt(prevIdx)
         } else {
-            val targetPkg = _uiState.value.config.defaultMusicAppPackage
+            val state = _uiState.value
+            val isCurrentlyPlaying = (state.hasMediaListenerAccess && externalNowPlaying.isPlaying) ||
+                (!state.hasMediaListenerAccess && state.isMediaPlaying)
+            val targetPkg = if (isCurrentlyPlaying) {
+                externalNowPlaying.packageName.ifBlank { state.config.defaultMusicAppPackage }
+            } else {
+                state.config.defaultMusicAppPackage.trim()
+            }
+            if (!isCurrentlyPlaying && targetPkg.isEmpty()) {
+                showMessage("Önce varsayılan müzik uygulamasını seçin")
+                return
+            }
+            val strict = !isCurrentlyPlaying && targetPkg.isNotEmpty()
             val handled = MediaNotificationListener.dispatchControl(
                 getApplication(),
                 MediaControlAction.PREVIOUS,
-                targetPkg
+                targetPkg,
+                strictTargetOnly = strict
             )
             if (!handled) {
-                mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS, targetPkg)
+                val sent = mediaHelper.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS, targetPkg, strictTargetOnly = strict)
+                if (!sent && strict) {
+                    launchAppByPackage(getApplication(), targetPkg)
+                    showMessage("${state.config.defaultMusicAppLabel.ifBlank { "Müzik uygulaması" }} açılıyor...")
+                }
             }
             scheduleMediaRefreshBurst()
         }
@@ -1203,7 +1348,8 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                         fallbackKmh = cfg.speedLimitFallbackKmh,
                         bearingDegrees = activeBearing,
                         contextMode = cfg.roadContextMode,
-                        urbanDividedLimitKmh = cfg.urbanDividedLimitKmh
+                        urbanDividedLimitKmh = cfg.urbanDividedLimitKmh,
+                        refreshIntervalSec = cfg.speedLimitRefreshIntervalSec
                     )
                     if (info != null) {
                         _uiState.update { it.copy(roadSpeedLimit = info) }

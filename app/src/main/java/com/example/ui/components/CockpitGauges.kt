@@ -222,7 +222,9 @@ fun SpeedGaugeWidget(
     onLongClick: (() -> Unit)? = null,
     effectiveLimitKmh: Int? = null,
     isOverspeed: Boolean = false,
-    overrideSpeedKmh: Float? = null
+    overrideSpeedKmh: Float? = null,
+    gearText: String = "",
+    isGearEstimated: Boolean = false
 ) {
     val tokens = LocalCockpitTokens.current
     val isPreview = config.previewSpeedMode
@@ -328,14 +330,27 @@ fun SpeedGaugeWidget(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            Text(
-                                text = speedLabel,
-                                style = MaterialTheme.typography.displayLarge.copy(
-                                    fontSize = (fontScaled.value * 1.25f).coerceIn(32f, 76f).sp
-                                ),
-                                color = tokens.onSurface,
-                                maxLines = 1
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    text = speedLabel,
+                                    style = MaterialTheme.typography.displayLarge.copy(
+                                        fontSize = (fontScaled.value * 1.25f).coerceIn(32f, 76f).sp
+                                    ),
+                                    color = tokens.onSurface,
+                                    maxLines = 1
+                                )
+                                if (gearText.isNotBlank()) {
+                                    GearBadgePill(
+                                        gearText = gearText,
+                                        isEstimated = isGearEstimated,
+                                        accent = tokens.primary,
+                                        compact = false
+                                    )
+                                }
+                            }
                             Spacer(modifier = Modifier.height(6.dp))
                             Box(
                                 modifier = Modifier
@@ -445,6 +460,15 @@ fun SpeedGaugeWidget(
                                     color = tokens.muted,
                                     maxLines = 1
                                 )
+                                if (gearText.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    GearBadgePill(
+                                        gearText = gearText,
+                                        isEstimated = isGearEstimated,
+                                        accent = tokens.primary,
+                                        compact = true
+                                    )
+                                }
                             }
                         }
                     }
@@ -457,14 +481,27 @@ fun SpeedGaugeWidget(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Bottom
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = speedLabel,
-                                    style = MaterialTheme.typography.displayLarge.copy(fontSize = fontScaled),
-                                    color = tokens.onSurface,
-                                    maxLines = 1
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = speedLabel,
+                                        style = MaterialTheme.typography.displayLarge.copy(fontSize = fontScaled),
+                                        color = tokens.onSurface,
+                                        maxLines = 1
+                                    )
+                                    if (gearText.isNotBlank()) {
+                                        GearBadgePill(
+                                            gearText = gearText,
+                                            isEstimated = isGearEstimated,
+                                            accent = tokens.primary,
+                                            compact = true
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = "MAKS ${maxGauge.toInt()}",
                                     style = MaterialTheme.typography.labelSmall,

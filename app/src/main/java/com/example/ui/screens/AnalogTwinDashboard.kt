@@ -59,17 +59,22 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.CockpitConfig
+import com.example.model.DockSlotConfig
 import com.example.model.SpeedUnit
 import com.example.system.ObdDeviceOption
 import com.example.system.launchAppByPackage
+import com.example.ui.components.ClockAndMusicHeaderChip
 import com.example.ui.components.CompactTopActions
 import com.example.ui.components.FixedShortcutSlotButton
+import com.example.ui.components.GearBadgePill
 import com.example.ui.components.ObdDevicePickerDialog
 import com.example.ui.components.OverspeedWarningBanner
+import com.example.ui.components.SignatureThemeDockBar
 import com.example.ui.components.SpeedLimitSignBadge
 import com.example.ui.components.formatClockTime
 import com.example.ui.components.formatTurkishDate
 import com.example.ui.components.resolveDashboardTelemetry
+import com.example.ui.components.resolveNowPlayingSummary
 import com.example.ui.theme.LocalCockpitTokens
 import com.example.viewmodel.CockpitUiState
 import java.util.Locale
@@ -95,7 +100,9 @@ fun AnalogTwinDashboard(
     onDisconnectObd: () -> Unit,
     onListPairedObd: () -> List<ObdDeviceOption>,
     onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit,
-    onNotify: (String) -> Unit
+    onNotify: (String) -> Unit,
+    onDockSlotClick: (DockSlotConfig) -> Unit = {},
+    onCustomizeDock: () -> Unit = {}
 ) {
     val cfg = uiState.config
     val obd = uiState.obdTelemetry
@@ -136,7 +143,8 @@ fun AnalogTwinDashboard(
     }
     val batteryText = obd.batteryVoltage?.let { String.format(Locale.US, "%.1fV", it) }
     val coolantText = obd.coolantTempC?.let { "${it}°C" }
-    val gearText = obd.estimatedGear
+    val gearText = telemetry.gearText
+    val isGearEstimated = telemetry.isGearEstimated
 
     Box(
         modifier = Modifier
@@ -157,24 +165,52 @@ fun AnalogTwinDashboard(
                 if (isWide) min(maxHeight.value * 0.72f, maxWidth.value * 0.40f) else maxWidth.value * 0.64f
             }).coerceIn(130f, 340f).dp
 
+            val (songTitle, songSubtitle) = resolveNowPlayingSummary(uiState)
             Column(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // Top strip: OBD chips ONLY when OBD is connected; otherwise clean clock/date
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                // Top strip: always show Clock + Music info; OBD chips appear in a slim row below when connected
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ClockAndMusicHeaderChip(
+                            clockText = clockText,
+                            songTitle = songTitle,
+                            songSubtitle = songSubtitle,
+                            isPlaying = uiState.isMediaPlaying,
+                            accent = accent,
+                            tint = Color.White,
+                            compact = !isWide,
+                            surfaceColor = tokens.surface.copy(alpha = 0.72f),
+                            borderColor = accent.copy(alpha = 0.25f),
+                            onOpenMedia = onOpenMedia,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .padding(end = 8.dp)
+                        )
+                        CompactTopActions(
+                            isObdConnected = obd.isConnected,
+                            tint = Color.White,
+                            accent = accent,
+                            onOpenObd = { showObdDialog = true },
+                            onOpenApps = onOpenApps,
+                            onOpenThemes = onOpenThemes,
+                            onOpenSettings = onOpenSettings
+                        )
+                    }
                     if (obd.isConnected) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
+                                .background(tokens.surface.copy(alpha = 0.55f))
                                 .clickable { showObdDialog = true }
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             TelemetryChip("Vites:", gearText, Color.White)
                             if (coolantText != null) {
@@ -184,32 +220,7 @@ fun AnalogTwinDashboard(
                                 TelemetryChip("Akü:", batteryText, Color(0xFF34D399))
                             }
                         }
-                    } else {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = clockText,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = dateText,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.60f)
-                            )
-                        }
                     }
-                    CompactTopActions(
-                        isObdConnected = obd.isConnected,
-                        tint = Color.White,
-                        accent = accent,
-                        onOpenObd = { showObdDialog = true },
-                        onOpenApps = onOpenApps,
-                        onOpenThemes = onOpenThemes,
-                        onOpenSettings = onOpenSettings
-                    )
                 }
 
                 // Main Analog Dial(s) + Speed Limit Sign (OBD dials/gear hidden when disconnected)
@@ -291,16 +302,29 @@ fun AnalogTwinDashboard(
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            AnalogDialCanvas(
-                                title = "HIZ",
-                                valueText = if (!cfg.previewSpeedMode && !uiState.gpsTelemetry.hasFix) "--" else animatedSpeed.roundToInt().toString(),
-                                unitText = speedUnitLabel,
-                                fraction = (animatedSpeed / maxDialSpeed).coerceIn(0f, 1f),
-                                accent = accent,
-                                needleColor = Color.White,
-                                dialSize = dialSize,
-                                modifier = Modifier.clickable(onClick = onRequestGps)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                AnalogDialCanvas(
+                                    title = "HIZ",
+                                    valueText = if (!cfg.previewSpeedMode && !uiState.gpsTelemetry.hasFix) "--" else animatedSpeed.roundToInt().toString(),
+                                    unitText = speedUnitLabel,
+                                    fraction = (animatedSpeed / maxDialSpeed).coerceIn(0f, 1f),
+                                    accent = accent,
+                                    needleColor = Color.White,
+                                    dialSize = dialSize,
+                                    modifier = Modifier.clickable(onClick = onRequestGps)
+                                )
+                                if (gearText.isNotBlank()) {
+                                    GearBadgePill(
+                                        gearText = gearText,
+                                        isEstimated = isGearEstimated,
+                                        accent = accent,
+                                        compact = dialSize < 190.dp,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(bottom = (dialSize * 0.04f).coerceAtLeast(2.dp))
+                                    )
+                                }
+                            }
                             if (isWide) {
                                 Column(
                                     horizontalAlignment = Alignment.Start,
@@ -338,24 +362,22 @@ fun AnalogTwinDashboard(
                     }
                 }
 
-                // Bottom sleek bar: 2 Fixed Shortcuts | Media Controls | 2 Fixed Shortcuts
-                BottomShortcutMediaBar(
-                    uiState = uiState,
+                // Unified customizable dock bar (shared across all non-focus themes)
+                SignatureThemeDockBar(
+                    items = cfg.dockItems,
+                    iconShape = cfg.iconShape,
+                    iconSizeDp = cfg.dockIconSizeDp,
+                    verticalPaddingDp = cfg.dockVerticalPaddingDp,
+                    itemSpacingDp = cfg.dockItemSpacingDp,
+                    showLabels = cfg.showDockLabels,
+                    isPlaying = uiState.isMediaPlaying,
                     accent = accent,
-                    musicAppPkg = musicAppPkg,
+                    onSlotClick = onDockSlotClick,
+                    onCustomizeDock = onCustomizeDock,
                     onOpenMedia = onOpenMedia,
                     onPrevTrack = onPrevTrack,
                     onPlayPause = onPlayPause,
-                    onNextTrack = onNextTrack,
-                    onAssignShortcut = { idx -> pickingShortcutSlot = idx },
-                    onNotify = onNotify,
-                    onOpenMusicApp = {
-                        if (musicAppPkg.isNotBlank()) {
-                            launchAppByPackage(context, musicAppPkg)
-                        } else {
-                            onOpenMedia()
-                        }
-                    }
+                    onNextTrack = onNextTrack
                 )
             }
         }
@@ -399,7 +421,9 @@ fun DigitalHudDashboard(
     onDisconnectObd: () -> Unit,
     onListPairedObd: () -> List<ObdDeviceOption>,
     onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit,
-    onNotify: (String) -> Unit
+    onNotify: (String) -> Unit,
+    onDockSlotClick: (DockSlotConfig) -> Unit = {},
+    onCustomizeDock: () -> Unit = {}
 ) {
     val cfg = uiState.config
     val obd = uiState.obdTelemetry
@@ -442,6 +466,7 @@ fun DigitalHudDashboard(
             modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
+            val (hudSongTitle, hudSongSubtitle) = resolveNowPlayingSummary(uiState)
             // Top bar (+ segmented RPM shift strip ONLY when OBD is connected)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
@@ -449,14 +474,20 @@ fun DigitalHudDashboard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = uiState.nowPlaying.title.ifBlank { clockText },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).clickable(onClick = onOpenMedia)
+                    ClockAndMusicHeaderChip(
+                        clockText = clockText,
+                        songTitle = hudSongTitle,
+                        songSubtitle = hudSongSubtitle,
+                        isPlaying = uiState.isMediaPlaying,
+                        accent = accent,
+                        tint = Color.White,
+                        clockFontFamily = tokens.displayFont,
+                        surfaceColor = tokens.surface.copy(alpha = 0.72f),
+                        borderColor = accent.copy(alpha = 0.28f),
+                        onOpenMedia = onOpenMedia,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(end = 8.dp)
                     )
                     CompactTopActions(
                         isObdConnected = obd.isConnected,
@@ -522,17 +553,30 @@ fun DigitalHudDashboard(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text(
+                            text = if (!cfg.previewSpeedMode && !uiState.gpsTelemetry.hasFix && !obd.isConnected) "--" else speedDisplay.roundToInt().toString(),
+                            fontFamily = tokens.displayFont,
+                            fontSize = if (obd.isConnected) 90.sp else 108.sp,
+                            lineHeight = if (obd.isConnected) 92.sp else 110.sp,
+                            fontWeight = FontWeight.Black,
+                            color = if (isOverspeed) Color(0xFFFB7185) else Color.White,
+                            maxLines = 1
+                        )
+                        if (telemetry.gearText.isNotBlank()) {
+                            GearBadgePill(
+                                gearText = telemetry.gearText,
+                                isEstimated = telemetry.isGearEstimated,
+                                accent = accent,
+                                compact = false
+                            )
+                        }
+                    }
                     Text(
-                        text = if (!cfg.previewSpeedMode && !uiState.gpsTelemetry.hasFix && !obd.isConnected) "--" else speedDisplay.roundToInt().toString(),
-                        fontFamily = tokens.displayFont,
-                        fontSize = if (obd.isConnected) 94.sp else 112.sp,
-                        lineHeight = if (obd.isConnected) 96.sp else 114.sp,
-                        fontWeight = FontWeight.Black,
-                        color = if (isOverspeed) Color(0xFFFB7185) else Color.White,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = if (obd.isConnected) "$speedUnitLabel  •  VİTES: ${obd.estimatedGear}" else speedUnitLabel,
+                        text = speedUnitLabel,
                         style = MaterialTheme.typography.titleMedium,
                         color = accent,
                         fontWeight = FontWeight.Bold
@@ -578,19 +622,21 @@ fun DigitalHudDashboard(
                 }
             }
 
-            BottomShortcutMediaBar(
-                uiState = uiState,
+            SignatureThemeDockBar(
+                items = cfg.dockItems,
+                iconShape = cfg.iconShape,
+                iconSizeDp = cfg.dockIconSizeDp,
+                verticalPaddingDp = cfg.dockVerticalPaddingDp,
+                itemSpacingDp = cfg.dockItemSpacingDp,
+                showLabels = cfg.showDockLabels,
+                isPlaying = uiState.isMediaPlaying,
                 accent = accent,
-                musicAppPkg = musicAppPkg,
+                onSlotClick = onDockSlotClick,
+                onCustomizeDock = onCustomizeDock,
                 onOpenMedia = onOpenMedia,
                 onPrevTrack = onPrevTrack,
                 onPlayPause = onPlayPause,
-                onNextTrack = onNextTrack,
-                onAssignShortcut = { idx -> pickingShortcutSlot = idx },
-                onNotify = onNotify,
-                onOpenMusicApp = {
-                    if (musicAppPkg.isNotBlank()) launchAppByPackage(context, musicAppPkg) else onOpenMedia()
-                }
+                onNextTrack = onNextTrack
             )
         }
     }

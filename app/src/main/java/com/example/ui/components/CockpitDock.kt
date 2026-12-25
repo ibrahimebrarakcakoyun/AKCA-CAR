@@ -50,6 +50,15 @@ import com.example.model.AppScreen
 import com.example.model.DockPosition
 import com.example.model.DockSlotConfig
 import com.example.model.IconShapeStyle
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import com.example.ui.screens.rememberInstalledAppIcon
 import com.example.ui.theme.LocalCockpitTokens
 import kotlin.math.PI
@@ -87,7 +96,10 @@ fun CockpitDock(
     onSlotClick: (DockSlotConfig) -> Unit,
     onCustomizeDock: () -> Unit,
     onEditSlot: (DockSlotConfig) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    verticalPaddingDp: Int = 7,
+    itemSpacingDp: Int = 6,
+    showContainerSurface: Boolean = true
 ) {
     val tokens = LocalCockpitTokens.current
     val haptics = LocalHapticFeedback.current
@@ -109,11 +121,13 @@ fun CockpitDock(
             .then(if (isFloating) Modifier.padding(horizontal = 16.dp, vertical = 8.dp) else Modifier)
     }
 
+    val safeVertPad = verticalPaddingDp.coerceIn(2, 16).dp
+    val safeItemSpace = itemSpacingDp.coerceIn(0, 20).dp
     val borderCol = if (tokens.isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.08f)
 
     Surface(
         modifier = containerModifier
-            .windowInsetsPadding(WindowInsets.navigationBars)
+            .then(if (showContainerSurface) Modifier.windowInsetsPadding(WindowInsets.navigationBars) else Modifier)
             .clip(containerShape)
             .combinedClickable(
                 onClick = {},
@@ -124,17 +138,17 @@ fun CockpitDock(
             )
             .testTag("cockpit_dock_bar"),
         shape = containerShape,
-        color = tokens.surface.copy(alpha = (tokens.cardOpacity + 0.14f).coerceAtMost(0.94f)),
-        border = BorderStroke(0.75.dp, borderCol),
-        tonalElevation = 3.dp
+        color = if (showContainerSurface) tokens.surface.copy(alpha = (tokens.cardOpacity + 0.14f).coerceAtMost(0.94f)) else Color.Transparent,
+        border = if (showContainerSurface) BorderStroke(0.75.dp, borderCol) else null,
+        tonalElevation = if (showContainerSurface) 3.dp else 0.dp
     ) {
         if (isVertical) {
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 6.dp, vertical = 10.dp),
+                    .padding(horizontal = safeVertPad, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(safeItemSpace)
             ) {
                 items.forEach { slot ->
                     DockSlotTile(
@@ -166,8 +180,8 @@ fun CockpitDock(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                    .padding(horizontal = 12.dp, vertical = safeVertPad),
+                horizontalArrangement = Arrangement.spacedBy(safeItemSpace, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items.forEach { slot ->
@@ -212,7 +226,7 @@ private fun DockSlotTile(
 ) {
     val tokens = LocalCockpitTokens.current
     val shape = shapeForIconStyle(shapeStyle)
-    val clampedVisual = iconSizeDp.coerceIn(40, 68).dp
+    val clampedVisual = iconSizeDp.coerceIn(36, 72).dp
     val label = slot.effectiveLabel
 
     Column(
@@ -355,7 +369,7 @@ private fun DockAddButton(
 ) {
     val tokens = LocalCockpitTokens.current
     val shape = shapeForIconStyle(shapeStyle)
-    val visualSize = iconSizeDp.coerceIn(40, 68).dp
+    val visualSize = iconSizeDp.coerceIn(36, 72).dp
 
     Column(
         modifier = Modifier
@@ -395,3 +409,156 @@ private fun DockAddButton(
 
 private fun isSlotSelected(slot: DockSlotConfig, screen: AppScreen): Boolean =
     !slot.isExternalApp && slot.effectiveTargetScreen == screen
+
+/**
+ * Unified customizable dock bar used across ALL non-focus themes (Digital Cluster, Analog Twin,
+ * Digital HUD, Retro Synthwave, Rally Chrono) so added apps and dock sizing stay consistent everywhere.
+ */
+@Composable
+fun SignatureThemeDockBar(
+    items: List<DockSlotConfig>,
+    iconShape: IconShapeStyle,
+    iconSizeDp: Int,
+    verticalPaddingDp: Int,
+    itemSpacingDp: Int,
+    showLabels: Boolean,
+    isPlaying: Boolean,
+    accent: Color,
+    onSlotClick: (DockSlotConfig) -> Unit,
+    onCustomizeDock: () -> Unit,
+    onOpenMedia: () -> Unit,
+    onPrevTrack: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNextTrack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalCockpitTokens.current
+    val borderCol = Color.White.copy(alpha = 0.12f)
+    val safeVertPad = verticalPaddingDp.coerceIn(2, 16).dp
+    val safeItemSpace = itemSpacingDp.coerceIn(0, 20).dp
+    val playBtnSize = iconSizeDp.coerceIn(48, 54).dp
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = tokens.surface.copy(alpha = (tokens.cardOpacity + 0.16f).coerceAtMost(0.92f)),
+        border = BorderStroke(0.75.dp, borderCol),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Compact pinned media transport controls
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                IconButton(onClick = onOpenMedia) {
+                    Icon(Icons.Filled.MusicNote, "Müzik", tint = accent.copy(alpha = 0.9f), modifier = Modifier.size(20.dp))
+                }
+                IconButton(onClick = onPrevTrack) {
+                    Icon(Icons.Filled.SkipPrevious, "Önceki", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(22.dp))
+                }
+                Surface(
+                    onClick = onPlayPause,
+                    shape = CircleShape,
+                    color = accent.copy(alpha = 0.18f),
+                    modifier = Modifier
+                        .size(playBtnSize)
+                        .border(1.5.dp, accent.copy(alpha = 0.9f), CircleShape)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (isPlaying) "Duraklat" else "Oynat",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+                IconButton(onClick = onNextTrack) {
+                    Icon(Icons.Filled.SkipNext, "Sonraki", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(22.dp))
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(width = 1.dp, height = (iconSizeDp * 0.65f).coerceIn(24f, 40f).dp)
+                    .background(Color.White.copy(alpha = 0.16f))
+            )
+
+            // Full customizable shared dock items (same added apps across all non-focus themes)
+            CockpitDock(
+                items = items,
+                position = DockPosition.BOTTOM,
+                iconShape = iconShape,
+                iconSizeDp = iconSizeDp,
+                showLabels = showLabels,
+                currentScreen = AppScreen.DASHBOARD,
+                isEditMode = false,
+                onSlotClick = onSlotClick,
+                onCustomizeDock = onCustomizeDock,
+                onEditSlot = { onCustomizeDock() },
+                verticalPaddingDp = safeVertPad.value.toInt(),
+                itemSpacingDp = safeItemSpace.value.toInt(),
+                showContainerSurface = false,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+fun GearBadgePill(
+    gearText: String,
+    isEstimated: Boolean,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    showSourceLabel: Boolean = true
+) {
+    if (gearText.isBlank()) return
+    val tokens = LocalCockpitTokens.current
+    val borderColor = accent.copy(alpha = if (isEstimated) 0.65f else 0.92f)
+    val gearColor = if (isEstimated) accent else if (tokens.isLight) tokens.onSurface else Color.White
+    val sourceColor = if (isEstimated) accent.copy(alpha = 0.9f) else Color(0xFF34D399)
+    val sourceText = if (isEstimated) "TAHMİNİ" else "OBD VİTES"
+    Surface(
+        shape = RoundedCornerShape(if (compact) 10.dp else 14.dp),
+        color = tokens.surface.copy(alpha = if (tokens.isLight) 0.92f else 0.88f),
+        border = BorderStroke(if (compact) 1.dp else 1.4.dp, borderColor),
+        modifier = modifier
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(
+                horizontal = if (compact) 8.dp else 14.dp,
+                vertical = if (compact) 3.dp else 6.dp
+            )
+        ) {
+            Text(
+                text = if (compact) "V:$gearText" else gearText,
+                fontSize = if (compact) 14.sp else 26.sp,
+                lineHeight = if (compact) 16.sp else 28.sp,
+                fontWeight = FontWeight.Black,
+                color = gearColor,
+                maxLines = 1
+            )
+            if (showSourceLabel) {
+                Text(
+                    text = if (compact && !isEstimated) "OBD" else sourceText,
+                    fontSize = if (compact) 7.sp else 9.sp,
+                    lineHeight = if (compact) 8.sp else 10.sp,
+                    letterSpacing = 0.6.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = sourceColor,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+

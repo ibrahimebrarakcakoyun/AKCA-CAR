@@ -90,7 +90,10 @@ import com.example.model.DockSlotConfig
 import com.example.model.LayoutMode
 import com.example.model.SpeedUnit
 import com.example.model.WidgetId
+import androidx.compose.foundation.isSystemInDarkTheme
+import com.example.ui.components.CarSilhouetteFxOverlay
 import com.example.ui.components.ClimateWidget
+import com.example.ui.components.ClockAndMusicHeaderChip
 import com.example.ui.components.ClockDateWidget
 import com.example.ui.components.CockpitCard
 import com.example.ui.components.CockpitDock
@@ -105,6 +108,8 @@ import com.example.ui.components.VehicleStatusWidget
 import com.example.ui.components.formatClockTime
 import com.example.ui.components.formatTurkishDate
 import com.example.ui.components.resolveDashboardTelemetry
+import com.example.ui.components.resolveLightsOn
+import com.example.ui.components.resolveNowPlayingSummary
 import com.example.ui.theme.LocalCockpitTokens
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusGreen
@@ -122,9 +127,12 @@ enum class ResolvedLayout(val label: String) {
 fun CockpitWallpaperBackground(
     config: CockpitConfig,
     modifier: Modifier = Modifier,
+    speedKmh: Float = 0f,
+    currentTimeMillis: Long = System.currentTimeMillis(),
     content: @Composable BoxScope.() -> Unit
 ) {
     val tokens = LocalCockpitTokens.current
+    val isDark = isSystemInDarkTheme()
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -147,6 +155,19 @@ fun CockpitWallpaperBackground(
                     modifier = Modifier.fillMaxSize()
                 )
             }
+        }
+
+        if (config.wallpaperId == "digital_cluster") {
+            CarSilhouetteFxOverlay(
+                speedKmh = speedKmh,
+                lightsOn = resolveLightsOn(config, isDark, currentTimeMillis),
+                leftDoorOpen = config.vehicleLeftDoorOpen,
+                rightDoorOpen = config.vehicleRightDoorOpen,
+                trunkOpen = config.vehicleTrunkOpen,
+                hazardsOn = config.vehicleHazardsOn,
+                accent = tokens.primary,
+                modifier = Modifier.fillMaxSize()
+            )
         }
 
         if (tokens.ambientGlowEnabled) {
@@ -235,6 +256,32 @@ fun DashboardScreen(
 ) {
     val config = uiState.config
     val tokens = LocalCockpitTokens.current
+    var showDockCustomizer by remember { mutableStateOf(false) }
+    var dockInitialEditSlot by remember { mutableStateOf<DockSlotConfig?>(null) }
+    val openDockCustomizer: () -> Unit = {
+        dockInitialEditSlot = null
+        showDockCustomizer = true
+    }
+    val renderSharedDockDialog: @Composable () -> Unit = {
+        if (showDockCustomizer) {
+            DockCustomizerDialog(
+                config = config,
+                initialEditSlot = dockInitialEditSlot,
+                onDismiss = {
+                    showDockCustomizer = false
+                    dockInitialEditSlot = null
+                },
+                onMutate = onMutate,
+                onAddBuiltIn = onAddBuiltInDockSlot,
+                onSaveSlot = onSaveDockSlot,
+                onRemoveSlot = onRemoveDockSlot,
+                onMoveSlot = onMoveDockSlot,
+                onResetDock = onResetDock,
+                onAddExternalApp = onAddExternalDockApp
+            )
+        }
+    }
+
     if (!uiState.isEditMode) {
         val presetId = config.activePresetId
         when {
@@ -262,8 +309,11 @@ fun DashboardScreen(
                         onMutate { it.copy(useCustomColors = true, customPrimaryHex = hex) }
                     },
                     onMutate = onMutate,
-                    onSetFixedShortcut = onSetFixedShortcut
+                    onSetFixedShortcut = onSetFixedShortcut,
+                    onDockSlotClick = onDockSlotClick,
+                    onCustomizeDock = openDockCustomizer
                 )
+                renderSharedDockDialog()
                 return
             }
             presetId.startsWith("analog_") -> {
@@ -282,8 +332,11 @@ fun DashboardScreen(
                     onDisconnectObd = onDisconnectObd,
                     onListPairedObd = onListPairedObd,
                     onMutate = onMutate,
-                    onNotify = {}
+                    onNotify = {},
+                    onDockSlotClick = onDockSlotClick,
+                    onCustomizeDock = openDockCustomizer
                 )
+                renderSharedDockDialog()
                 return
             }
             presetId == "digital_hud" || presetId.startsWith("hud_") -> {
@@ -302,8 +355,11 @@ fun DashboardScreen(
                     onDisconnectObd = onDisconnectObd,
                     onListPairedObd = onListPairedObd,
                     onMutate = onMutate,
-                    onNotify = {}
+                    onNotify = {},
+                    onDockSlotClick = onDockSlotClick,
+                    onCustomizeDock = openDockCustomizer
                 )
+                renderSharedDockDialog()
                 return
             }
             presetId.startsWith("zen_") -> {
@@ -343,8 +399,11 @@ fun DashboardScreen(
                     onDisconnectObd = onDisconnectObd,
                     onListPairedObd = onListPairedObd,
                     onMutate = onMutate,
-                    onNotify = {}
+                    onNotify = {},
+                    onDockSlotClick = onDockSlotClick,
+                    onCustomizeDock = openDockCustomizer
                 )
+                renderSharedDockDialog()
                 return
             }
             presetId.startsWith("rally_") -> {
@@ -364,8 +423,11 @@ fun DashboardScreen(
                     onDisconnectObd = onDisconnectObd,
                     onListPairedObd = onListPairedObd,
                     onMutate = onMutate,
-                    onNotify = {}
+                    onNotify = {},
+                    onDockSlotClick = onDockSlotClick,
+                    onCustomizeDock = openDockCustomizer
                 )
+                renderSharedDockDialog()
                 return
             }
         }
@@ -379,6 +441,10 @@ fun DashboardScreen(
     val effectiveLimitKmh = telemetry.limitKmh
     val isOverspeed = telemetry.isOverspeed
     val signRoadLabel = telemetry.roadLabel
+    val headerClockText = remember(uiState.currentTimeMillis / 1000, config.clock24h, config.showSeconds) {
+        formatClockTime(uiState.currentTimeMillis, config.clock24h, config.showSeconds)
+    }
+    val (headerSongTitle, headerSongSubtitle) = resolveNowPlayingSummary(uiState)
 
     val orderedWidgets = config.widgetOrder.filter { it in config.enabledWidgets }
     val disabledWidgets = WidgetId.entries.filter { it !in config.enabledWidgets }
@@ -387,8 +453,6 @@ fun DashboardScreen(
     var swapTargetWidget by remember { mutableStateOf<WidgetId?>(null) }
     var showAddWidgetDialog by remember { mutableStateOf(false) }
     var inlineEditTarget by remember { mutableStateOf<InlineEditTarget?>(null) }
-    var showDockCustomizer by remember { mutableStateOf(false) }
-    var dockInitialEditSlot by remember { mutableStateOf<DockSlotConfig?>(null) }
 
     val openInline: (InlineEditTarget) -> Unit = { target ->
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -431,7 +495,9 @@ fun DashboardScreen(
                         onLongClick = if (isEdit) null else ({ openInline(InlineEditTarget.SPEED) }),
                         effectiveLimitKmh = effectiveLimitKmh,
                         isOverspeed = isOverspeed,
-                        overrideSpeedKmh = obdSpeedKmh
+                        overrideSpeedKmh = obdSpeedKmh,
+                        gearText = telemetry.gearText,
+                        isGearEstimated = telemetry.isGearEstimated
                     )
                     WidgetId.MEDIA -> MediaControlWidget(
                         isPlaying = uiState.isMediaPlaying,
@@ -506,6 +572,11 @@ fun DashboardScreen(
                     activePresetName = activePresetName,
                     isFocusMode = uiState.isFocusMode,
                     isEditMode = isEdit,
+                    clockText = headerClockText,
+                    songTitle = headerSongTitle,
+                    songSubtitle = headerSongSubtitle,
+                    isMediaPlaying = uiState.isMediaPlaying,
+                    onOpenMedia = onOpenMedia,
                     onCycleTheme = onCycleTheme,
                     onToggleFocusMode = onToggleFocusMode,
                     onToggleEditMode = onToggleEditMode,
@@ -815,15 +886,14 @@ fun DashboardScreen(
                         items = config.dockItems,
                         position = effectiveDockPosition,
                         iconShape = config.iconShape,
-                        iconSizeDp = if (resolved == ResolvedLayout.WIDE) maxOf(config.dockIconSizeDp, 56) else config.dockIconSizeDp,
+                        iconSizeDp = config.dockIconSizeDp,
                         showLabels = config.showDockLabels,
                         currentScreen = AppScreen.DASHBOARD,
                         isEditMode = isEdit,
+                        verticalPaddingDp = config.dockVerticalPaddingDp,
+                        itemSpacingDp = config.dockItemSpacingDp,
                         onSlotClick = onDockSlotClick,
-                        onCustomizeDock = {
-                            dockInitialEditSlot = null
-                            showDockCustomizer = true
-                        },
+                        onCustomizeDock = openDockCustomizer,
                         onEditSlot = { slot ->
                             dockInitialEditSlot = slot
                             showDockCustomizer = true
@@ -843,11 +913,10 @@ fun DashboardScreen(
                     showLabels = config.showDockLabels,
                     currentScreen = AppScreen.DASHBOARD,
                     isEditMode = isEdit,
+                    verticalPaddingDp = config.dockVerticalPaddingDp,
+                    itemSpacingDp = config.dockItemSpacingDp,
                     onSlotClick = onDockSlotClick,
-                    onCustomizeDock = {
-                        dockInitialEditSlot = null
-                        showDockCustomizer = true
-                    },
+                    onCustomizeDock = openDockCustomizer,
                     onEditSlot = { slot ->
                         dockInitialEditSlot = slot
                         showDockCustomizer = true
@@ -866,11 +935,10 @@ fun DashboardScreen(
                     showLabels = config.showDockLabels,
                     currentScreen = AppScreen.DASHBOARD,
                     isEditMode = isEdit,
+                    verticalPaddingDp = config.dockVerticalPaddingDp,
+                    itemSpacingDp = config.dockItemSpacingDp,
                     onSlotClick = onDockSlotClick,
-                    onCustomizeDock = {
-                        dockInitialEditSlot = null
-                        showDockCustomizer = true
-                    },
+                    onCustomizeDock = openDockCustomizer,
                     onEditSlot = { slot ->
                         dockInitialEditSlot = slot
                         showDockCustomizer = true
@@ -1000,23 +1068,7 @@ fun DashboardScreen(
         )
     }
 
-    if (showDockCustomizer) {
-        DockCustomizerDialog(
-            config = config,
-            initialEditSlot = dockInitialEditSlot,
-            onDismiss = {
-                showDockCustomizer = false
-                dockInitialEditSlot = null
-            },
-            onMutate = onMutate,
-            onAddBuiltIn = onAddBuiltInDockSlot,
-            onSaveSlot = onSaveDockSlot,
-            onRemoveSlot = onRemoveDockSlot,
-            onMoveSlot = onMoveDockSlot,
-            onResetDock = onResetDock,
-            onAddExternalApp = onAddExternalDockApp
-        )
-    }
+    renderSharedDockDialog()
 }
 
 @Composable
@@ -1758,6 +1810,11 @@ private fun MinimalTopBar(
     activePresetName: String,
     isFocusMode: Boolean,
     isEditMode: Boolean,
+    clockText: String,
+    songTitle: String,
+    songSubtitle: String,
+    isMediaPlaying: Boolean,
+    onOpenMedia: () -> Unit,
     onCycleTheme: () -> Unit,
     onToggleFocusMode: () -> Unit,
     onToggleEditMode: () -> Unit,
@@ -1777,74 +1834,94 @@ private fun MinimalTopBar(
         val pillTextSize = if (isCarWide) 14.sp else 11.sp
         val pillPadV = if (isCarWide) 9.dp else 7.dp
         val iconSize = if (isCarWide) 24.dp else 20.dp
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (isCarWide) 12.dp else 8.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(if (isCarWide) 10.dp else 8.dp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .combinedClickable(
-                            onClick = {},
-                            onLongClick = onLongClickBrand
-                        )
-                        .padding(vertical = 2.dp, horizontal = 2.dp)
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_akca_icon),
-                        contentDescription = "AKCA CAR Logo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(if (isCarWide) 42.dp else 32.dp)
-                            .clip(RoundedCornerShape(if (isCarWide) 11.dp else 9.dp))
-                    )
-                    Text(
-                        text = "AKCA CAR",
-                        style = if (isCarWide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-                        color = tokens.onSurface,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Surface(
-                    onClick = onCycleTheme,
-                    shape = RoundedCornerShape(50),
-                    color = tokens.surface.copy(alpha = 0.65f),
-                    border = BorderStroke(0.75.dp, Color.White.copy(alpha = if (tokens.isLight) 0.0f else 0.08f)),
-                    modifier = Modifier.testTag("quick_cycle_theme_button")
+                    horizontalArrangement = Arrangement.spacedBy(if (isCarWide) 12.dp else 8.dp),
+                    modifier = Modifier.weight(1f, fill = false)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = if (isCarWide) 14.dp else 10.dp, vertical = if (isCarWide) 8.dp else 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (isCarWide) 10.dp else 8.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .combinedClickable(
+                                onClick = {},
+                                onLongClick = onLongClickBrand
+                            )
+                            .padding(vertical = 2.dp, horizontal = 2.dp)
                     ) {
-                        Box(
+                        Image(
+                            painter = painterResource(R.drawable.ic_akca_icon),
+                            contentDescription = "AKCA CAR Logo",
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(if (isCarWide) 11.dp else 9.dp)
-                                .clip(CircleShape)
-                                .background(tokens.primary)
+                                .size(if (isCarWide) 42.dp else 32.dp)
+                                .clip(RoundedCornerShape(if (isCarWide) 11.dp else 9.dp))
                         )
                         Text(
-                            text = activePresetName,
-                            style = MaterialTheme.typography.labelMedium.copy(fontSize = pillTextSize),
-                            color = tokens.muted,
+                            text = "AKCA CAR",
+                            style = if (isCarWide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                            color = tokens.onSurface,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
                     }
+                    Surface(
+                        onClick = onCycleTheme,
+                        shape = RoundedCornerShape(50),
+                        color = tokens.surface.copy(alpha = 0.65f),
+                        border = BorderStroke(0.75.dp, Color.White.copy(alpha = if (tokens.isLight) 0.0f else 0.08f)),
+                        modifier = Modifier.testTag("quick_cycle_theme_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = if (isCarWide) 14.dp else 10.dp, vertical = if (isCarWide) 8.dp else 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(if (isCarWide) 11.dp else 9.dp)
+                                    .clip(CircleShape)
+                                    .background(tokens.primary)
+                            )
+                            Text(
+                                text = activePresetName,
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = pillTextSize),
+                                color = tokens.muted,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    if (!isFocusMode && isCarWide) {
+                        ClockAndMusicHeaderChip(
+                            clockText = clockText,
+                            songTitle = songTitle,
+                            songSubtitle = songSubtitle,
+                            isPlaying = isMediaPlaying,
+                            accent = tokens.primary,
+                            tint = tokens.onSurface,
+                            compact = true,
+                            surfaceColor = tokens.surface.copy(alpha = 0.72f),
+                            borderColor = tokens.primary.copy(alpha = 0.25f),
+                            onOpenMedia = onOpenMedia,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .padding(end = 8.dp)
+                        )
+                    }
                 }
-            }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (isCarWide) 8.dp else 6.dp)
-            ) {
-                if (isEditMode) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (isCarWide) 8.dp else 6.dp)
+                ) {
+                    if (isEditMode) {
                     IconButton(
                         onClick = onAddWidgetClick,
                         modifier = Modifier.testTag("top_add_widget_button")
@@ -1916,9 +1993,25 @@ private fun MinimalTopBar(
                         modifier = Modifier.size(iconSize)
                     )
                 }
-                IconButton(onClick = onOpenThemes, modifier = Modifier.testTag("top_themes_button")) {
-                    Icon(Icons.Filled.Palette, "Tema Galerisi", tint = tokens.onSurface, modifier = Modifier.size(iconSize))
+                    IconButton(onClick = onOpenThemes, modifier = Modifier.testTag("top_themes_button")) {
+                        Icon(Icons.Filled.Palette, "Tema Galerisi", tint = tokens.onSurface, modifier = Modifier.size(iconSize))
+                    }
                 }
+            }
+            if (!isFocusMode && !isCarWide) {
+                ClockAndMusicHeaderChip(
+                    clockText = clockText,
+                    songTitle = songTitle,
+                    songSubtitle = songSubtitle,
+                    isPlaying = isMediaPlaying,
+                    accent = tokens.primary,
+                    tint = tokens.onSurface,
+                    compact = true,
+                    surfaceColor = tokens.surface.copy(alpha = 0.72f),
+                    borderColor = tokens.primary.copy(alpha = 0.25f),
+                    onOpenMedia = onOpenMedia,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }

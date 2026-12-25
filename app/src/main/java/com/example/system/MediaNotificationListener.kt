@@ -344,7 +344,12 @@ class MediaNotificationListener : NotificationListenerService() {
             )
         }
 
-        fun dispatchControl(context: Context, action: MediaControlAction, targetPackage: String = preferredPackage): Boolean {
+        fun dispatchControl(
+            context: Context,
+            action: MediaControlAction,
+            targetPackage: String = preferredPackage,
+            strictTargetOnly: Boolean = false
+        ): Boolean {
             if (!isNotificationAccessEnabled(context)) return false
             val controllers = runCatching {
                 val manager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
@@ -352,7 +357,7 @@ class MediaNotificationListener : NotificationListenerService() {
                 manager?.getActiveSessions(component).orEmpty()
             }.getOrDefault(emptyList()).ifEmpty { instance?.activeControllers.orEmpty() }
 
-            val chosen = pickBestController(controllers, targetPackage) ?: return false
+            val chosen = pickBestController(controllers, targetPackage, strictTargetOnly) ?: return false
             val controls = chosen.transportControls
             return runCatching {
                 when (action) {
@@ -374,7 +379,7 @@ class MediaNotificationListener : NotificationListenerService() {
         fun seekExternal(context: Context, positionMs: Long, targetPackage: String = preferredPackage): Boolean {
             if (!isNotificationAccessEnabled(context)) return false
             val controllers = instance?.activeControllers.orEmpty()
-            val chosen = pickBestController(controllers, targetPackage) ?: return false
+            val chosen = pickBestController(controllers, targetPackage, strictTargetOnly = false) ?: return false
             return runCatching {
                 chosen.transportControls.seekTo(positionMs.coerceAtLeast(0L))
                 true
@@ -383,10 +388,20 @@ class MediaNotificationListener : NotificationListenerService() {
 
         private fun pickBestController(
             controllers: List<MediaController>,
-            preferredPkg: String
+            preferredPkg: String,
+            strictTargetOnly: Boolean = false
         ): MediaController? {
             if (controllers.isEmpty()) return null
             val preferred = preferredPkg.trim()
+            if (strictTargetOnly && preferred.isNotEmpty()) {
+                val matching = controllers.filter { it.packageName == preferred }
+                matching.firstOrNull {
+                    it.playbackState?.state == PlaybackState.STATE_PLAYING ||
+                        it.playbackState?.state == PlaybackState.STATE_BUFFERING
+                }?.let { return it }
+                matching.firstOrNull { !it.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrBlank() }?.let { return it }
+                return matching.firstOrNull()
+            }
             if (preferred.isNotEmpty()) {
                 val matching = controllers.filter { it.packageName == preferred }
                 matching.firstOrNull {

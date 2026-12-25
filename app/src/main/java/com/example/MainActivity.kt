@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -39,6 +40,9 @@ import com.example.ui.screens.MediaPlayerScreen
 import com.example.ui.screens.NavCompassScreen
 import com.example.ui.screens.PhoneDialerScreen
 import com.example.ui.screens.QuickMessagesScreen
+import com.example.ui.components.AppGuideCatalog
+import com.example.ui.components.AppGuideDialog
+import com.example.ui.components.GuideTarget
 import com.example.ui.screens.ScreensaverOverlay
 import com.example.ui.screens.ThemesGalleryScreen
 import com.example.system.DefaultLauncherHelper
@@ -199,6 +203,16 @@ private fun AkcaCarRoot(
     }
 
     AkcaCarTheme(config = uiState.config) {
+        var guideDismissedThisSession by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+        var forceShowGuide by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+        val shouldAutoShowGuide = uiState.isConfigLoaded &&
+            !uiState.showBootSplash &&
+            !uiState.showScreensaver &&
+            !uiState.showDefaultLauncherPrompt &&
+            uiState.availableAppUpdate == null &&
+            uiState.config.guideDismissedVersion < AppGuideCatalog.CURRENT_GUIDE_VERSION &&
+            !guideDismissedThisSession
+
         val bootStage = when {
             !uiState.isConfigLoaded -> 0
             uiState.showBootSplash -> 1
@@ -224,7 +238,11 @@ private fun AkcaCarRoot(
                         viewModel.dismissBootSplash()
                     }
                 )
-                else -> CockpitWallpaperBackground(config = uiState.config) {
+                else -> CockpitWallpaperBackground(
+                    config = uiState.config,
+                    speedKmh = com.example.ui.components.resolveDashboardTelemetry(uiState).calibratedKmh,
+                    currentTimeMillis = uiState.currentTimeMillis
+                ) {
                     Crossfade(
                         targetState = uiState.currentScreen,
                         label = "screen_crossfade",
@@ -395,7 +413,8 @@ private fun AkcaCarRoot(
                         onClearFixedShortcut = viewModel::clearFixedQuickShortcut,
                         onConnectObd = viewModel::connectObd,
                         onDisconnectObd = viewModel::disconnectObd,
-                        onListPairedObd = viewModel::listPairedObdDevices
+                        onListPairedObd = viewModel::listPairedObdDevices,
+                        onOpenGuide = { forceShowGuide = true }
                     )
 
                     AppScreen.APPS -> AppsDrawerScreen(
@@ -520,6 +539,34 @@ private fun AkcaCarRoot(
                     onWake = {
                         onRecordInteraction()
                         viewModel.dismissScreensaver()
+                    }
+                )
+            }
+
+            if (forceShowGuide || shouldAutoShowGuide) {
+                val closeGuide: (Boolean) -> Unit = { dontShowAgain ->
+                    if (dontShowAgain) {
+                        viewModel.mutateConfig {
+                            it.copy(guideDismissedVersion = AppGuideCatalog.CURRENT_GUIDE_VERSION)
+                        }
+                    }
+                    guideDismissedThisSession = true
+                    forceShowGuide = false
+                }
+                AppGuideDialog(
+                    initialFilterNewOnly = !forceShowGuide && uiState.config.guideDismissedVersion > 0,
+                    onClose = closeGuide,
+                    onNavigateTarget = { target, dontShowAgain ->
+                        closeGuide(dontShowAgain)
+                        when (target) {
+                            GuideTarget.THEMES -> viewModel.navigateTo(AppScreen.THEMES)
+                            GuideTarget.MEDIA -> viewModel.navigateTo(AppScreen.MEDIA)
+                            GuideTarget.SETTINGS_SPEED -> viewModel.openCustomizeAt(com.example.model.CustomizeTab.SPEED_SAFETY)
+                            GuideTarget.SETTINGS_VEHICLE -> viewModel.openCustomizeAt(com.example.model.CustomizeTab.VEHICLE_OBD)
+                            GuideTarget.SETTINGS_MEDIA -> viewModel.openCustomizeAt(com.example.model.CustomizeTab.MEDIA_NAV)
+                            GuideTarget.SETTINGS_LAYOUT -> viewModel.openCustomizeAt(com.example.model.CustomizeTab.LAYOUT)
+                            GuideTarget.NONE -> Unit
+                        }
                     }
                 )
             }

@@ -64,17 +64,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.CockpitConfig
+import com.example.model.DockSlotConfig
 import com.example.model.SpeedUnit
 import com.example.system.ObdDeviceOption
 import com.example.system.launchAppByPackage
+import com.example.ui.components.ClockAndMusicHeaderChip
 import com.example.ui.components.CompactTopActions
 import com.example.ui.components.FixedShortcutSlotButton
+import com.example.ui.components.GearBadgePill
 import com.example.ui.components.ObdDevicePickerDialog
 import com.example.ui.components.OverspeedWarningBanner
+import com.example.ui.components.SignatureThemeDockBar
 import com.example.ui.components.SpeedLimitSignBadge
 import com.example.ui.components.formatClockTime
 import com.example.ui.components.formatTurkishDate
 import com.example.ui.components.resolveDashboardTelemetry
+import com.example.ui.components.resolveNowPlayingSummary
 import com.example.ui.theme.LocalCockpitTokens
 import com.example.viewmodel.CockpitUiState
 import java.util.Locale
@@ -185,16 +190,21 @@ fun ZenMinimalDashboard(
                     ) {
                         Text(clockText, style = MaterialTheme.typography.headlineSmall, color = fg, fontWeight = FontWeight.Light)
                         Text(dateText, style = MaterialTheme.typography.bodySmall, color = muted)
-                        if (obd.isConnected) {
+                        if (obd.isConnected || telemetry.gearText.isNotBlank()) {
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = accent.copy(alpha = 0.14f)
                             ) {
                                 Text(
                                     text = buildString {
-                                        append("V${obd.estimatedGear}")
-                                        obd.batteryVoltage?.let { append(" • ${String.format(Locale.US, "%.1fV", it)}") }
-                                        obd.coolantTempC?.let { append(" • ${it}°C") }
+                                        if (telemetry.gearText.isNotBlank()) {
+                                            append("V:${telemetry.gearText}")
+                                            if (telemetry.isGearEstimated) append(" (TAHMİNİ)")
+                                        }
+                                        if (obd.isConnected) {
+                                            obd.batteryVoltage?.let { append(" • ${String.format(Locale.US, "%.1fV", it)}") }
+                                            obd.coolantTempC?.let { append(" • ${it}°C") }
+                                        }
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = accent,
@@ -257,13 +267,22 @@ fun ZenMinimalDashboard(
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
                                     text = if (!hasSpeed) "--" else speedVal.roundToInt().toString(),
-                                    fontSize = if (isWide) 78.sp else 64.sp,
-                                    lineHeight = if (isWide) 80.sp else 66.sp,
+                                    fontSize = if (isWide) 74.sp else 60.sp,
+                                    lineHeight = if (isWide) 76.sp else 62.sp,
                                     fontWeight = FontWeight.ExtraLight,
                                     color = if (isOverspeed) Color(0xFFEF4444) else fg,
                                     maxLines = 1
                                 )
                                 Text(unitLabel, style = MaterialTheme.typography.titleSmall, color = muted)
+                                if (telemetry.gearText.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    GearBadgePill(
+                                        gearText = telemetry.gearText,
+                                        isEstimated = telemetry.isGearEstimated,
+                                        accent = accent,
+                                        compact = true
+                                    )
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.height(6.dp))
@@ -453,7 +472,9 @@ fun RetroSynthDashboard(
     onDisconnectObd: () -> Unit,
     onListPairedObd: () -> List<ObdDeviceOption>,
     onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit,
-    onNotify: (String) -> Unit
+    onNotify: (String) -> Unit,
+    onDockSlotClick: (DockSlotConfig) -> Unit = {},
+    onCustomizeDock: () -> Unit = {}
 ) {
     val cfg = uiState.config
     val obd = uiState.obdTelemetry
@@ -552,40 +573,65 @@ fun RetroSynthDashboard(
             }
         }
 
+        val (retroSongTitle, retroSongSubtitle) = resolveNowPlayingSummary(uiState)
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(clockText, fontFamily = tokens.displayFont, fontSize = 22.sp, color = accent, fontWeight = FontWeight.Bold)
-                    if (obd.isConnected) {
-                        Text(
-                            text = buildString {
-                                append("V:${obd.estimatedGear}")
-                                obd.rpm?.let { append(" • $it RPM") }
-                                obd.batteryVoltage?.let { append(" • ${String.format(Locale.US, "%.1fV", it)}") }
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = secondary
-                        )
-                    }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ClockAndMusicHeaderChip(
+                        clockText = clockText,
+                        songTitle = retroSongTitle,
+                        songSubtitle = retroSongSubtitle,
+                        isPlaying = uiState.isMediaPlaying,
+                        accent = accent,
+                        tint = Color.White,
+                        clockFontFamily = tokens.displayFont,
+                        surfaceColor = tokens.surface.copy(alpha = 0.65f),
+                        borderColor = accent.copy(alpha = 0.35f),
+                        onOpenMedia = onOpenMedia,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(end = 8.dp)
+                    )
+                    CompactTopActions(
+                        isObdConnected = obd.isConnected,
+                        tint = Color.White,
+                        accent = accent,
+                        onOpenObd = { showObdDialog = true },
+                        onOpenApps = onOpenApps,
+                        onOpenThemes = onOpenThemes,
+                        onOpenSettings = onOpenSettings
+                    )
                 }
-                CompactTopActions(
-                    isObdConnected = obd.isConnected,
-                    tint = Color.White,
-                    accent = accent,
-                    onOpenObd = { showObdDialog = true },
-                    onOpenApps = onOpenApps,
-                    onOpenThemes = onOpenThemes,
-                    onOpenSettings = onOpenSettings
-                )
+                if (obd.isConnected) {
+                    Text(
+                        text = buildString {
+                            if (telemetry.gearText.isNotBlank()) {
+                                append("V:${telemetry.gearText}")
+                                if (telemetry.isGearEstimated) append(" (T)")
+                            }
+                            obd.rpm?.let {
+                                if (isNotEmpty()) append(" • ")
+                                append("$it RPM")
+                            }
+                            obd.batteryVoltage?.let {
+                                if (isNotEmpty()) append(" • ")
+                                append(String.format(Locale.US, "%.1fV", it))
+                            }
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = secondary,
+                        modifier = Modifier.padding(start = 6.dp)
+                    )
+                }
             }
 
             if (isOverspeed) {
@@ -600,28 +646,39 @@ fun RetroSynthDashboard(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.clickable(onClick = onRequestGps)
                 ) {
-                    Text(
-                        text = if (!hasSpeed) "--" else speedVal.roundToInt().toString(),
-                        fontFamily = tokens.displayFont,
-                        fontSize = 104.sp,
-                        lineHeight = 106.sp,
-                        fontWeight = FontWeight.Black,
-                        fontStyle = FontStyle.Italic,
-                        color = if (isOverspeed) Color(0xFFFB7185) else Color.White,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = unitLabel,
-                        fontFamily = tokens.displayFont,
-                        fontSize = 18.sp,
-                        letterSpacing = 5.sp,
-                        color = secondary,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = if (!hasSpeed) "--" else speedVal.roundToInt().toString(),
+                            fontFamily = tokens.displayFont,
+                            fontSize = 104.sp,
+                            lineHeight = 106.sp,
+                            fontWeight = FontWeight.Black,
+                            fontStyle = FontStyle.Italic,
+                            color = if (isOverspeed) Color(0xFFFB7185) else Color.White,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = unitLabel,
+                            fontFamily = tokens.displayFont,
+                            fontSize = 18.sp,
+                            letterSpacing = 5.sp,
+                            color = secondary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (telemetry.gearText.isNotBlank()) {
+                        GearBadgePill(
+                            gearText = telemetry.gearText,
+                            isEstimated = telemetry.isGearEstimated,
+                            accent = accent,
+                            compact = false
+                        )
+                    }
                 }
 
                 if (cfg.speedLimitEnabled) {
@@ -634,19 +691,21 @@ fun RetroSynthDashboard(
                 }
             }
 
-            BottomShortcutMediaBar(
-                uiState = uiState,
+            SignatureThemeDockBar(
+                items = cfg.dockItems,
+                iconShape = cfg.iconShape,
+                iconSizeDp = cfg.dockIconSizeDp,
+                verticalPaddingDp = cfg.dockVerticalPaddingDp,
+                itemSpacingDp = cfg.dockItemSpacingDp,
+                showLabels = cfg.showDockLabels,
+                isPlaying = uiState.isMediaPlaying,
                 accent = accent,
-                musicAppPkg = musicAppPkg,
+                onSlotClick = onDockSlotClick,
+                onCustomizeDock = onCustomizeDock,
                 onOpenMedia = onOpenMedia,
                 onPrevTrack = onPrevTrack,
                 onPlayPause = onPlayPause,
-                onNextTrack = onNextTrack,
-                onAssignShortcut = { idx -> pickingShortcutSlot = idx },
-                onOpenMusicApp = {
-                    if (musicAppPkg.isNotBlank()) launchAppByPackage(context, musicAppPkg) else onOpenMedia()
-                },
-                onNotify = onNotify
+                onNextTrack = onNextTrack
             )
         }
     }
@@ -684,7 +743,9 @@ fun RallyChronoDashboard(
     onDisconnectObd: () -> Unit,
     onListPairedObd: () -> List<ObdDeviceOption>,
     onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit,
-    onNotify: (String) -> Unit
+    onNotify: (String) -> Unit,
+    onDockSlotClick: (DockSlotConfig) -> Unit = {},
+    onCustomizeDock: () -> Unit = {}
 ) {
     val cfg = uiState.config
     val obd = uiState.obdTelemetry
@@ -752,40 +813,45 @@ fun RallyChronoDashboard(
                         )
                     }
                 }
+                val rallyClockText = remember(uiState.currentTimeMillis / 1000, cfg.clock24h) {
+                    formatClockTime(uiState.currentTimeMillis, cfg.clock24h)
+                }
+                val (rallySongTitle, rallySongSubtitle) = resolveNowPlayingSummary(uiState)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(end = 8.dp)
+                    ) {
                         Text(
                             text = "RALLİ KRONO",
                             fontFamily = tokens.displayFont,
                             style = MaterialTheme.typography.labelLarge,
                             color = accent,
-                            letterSpacing = 2.sp,
-                            fontWeight = FontWeight.Black
+                            letterSpacing = 1.5.sp,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1
                         )
-                        if (obd.isConnected) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = accent.copy(alpha = 0.16f),
-                                border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
-                            ) {
-                                Text(
-                                    text = buildString {
-                                        append("V${obd.estimatedGear}")
-                                        obd.rpm?.let { append(" | $it RPM") }
-                                        obd.coolantTempC?.let { append(" | ${it}°C") }
-                                        obd.batteryVoltage?.let { append(" | ${String.format(Locale.US, "%.1fV", it)}") }
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
+                        ClockAndMusicHeaderChip(
+                            clockText = rallyClockText,
+                            songTitle = rallySongTitle,
+                            songSubtitle = rallySongSubtitle,
+                            isPlaying = uiState.isMediaPlaying,
+                            accent = accent,
+                            tint = Color.White,
+                            compact = true,
+                            clockFontFamily = tokens.displayFont,
+                            surfaceColor = tokens.surface.copy(alpha = 0.85f),
+                            borderColor = accent.copy(alpha = 0.32f),
+                            onOpenMedia = onOpenMedia,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
                     }
                     CompactTopActions(
                         isObdConnected = obd.isConnected,
@@ -796,6 +862,31 @@ fun RallyChronoDashboard(
                         onOpenThemes = onOpenThemes,
                         onOpenSettings = onOpenSettings
                     )
+                }
+                if (obd.isConnected || telemetry.gearText.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = accent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = buildString {
+                                if (telemetry.gearText.isNotBlank()) {
+                                    append("V:${telemetry.gearText}")
+                                    if (telemetry.isGearEstimated) append(" (TAHMİNİ)")
+                                }
+                                if (obd.isConnected) {
+                                    obd.rpm?.let { append(" | $it RPM") }
+                                    obd.coolantTempC?.let { append(" | ${it}°C") }
+                                    obd.batteryVoltage?.let { append(" | ${String.format(Locale.US, "%.1fV", it)}") }
+                                }
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
                 }
             }
 
@@ -820,29 +911,42 @@ fun RallyChronoDashboard(
                         .fillMaxHeight(0.86f)
                         .clickable(onClick = onRequestGps)
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxSize().padding(12.dp)
                     ) {
-                        Text(
-                            text = if (!hasSpeed) "--" else speedVal.roundToInt().toString(),
-                            fontFamily = tokens.displayFont,
-                            fontSize = 96.sp,
-                            lineHeight = 98.sp,
-                            fontWeight = FontWeight.Black,
-                            fontStyle = FontStyle.Italic,
-                            color = if (isOverspeed) Color(0xFFFB7185) else Color.White,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = unitLabel,
-                            fontFamily = tokens.displayFont,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = accent,
-                            letterSpacing = 3.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = if (!hasSpeed) "--" else speedVal.roundToInt().toString(),
+                                fontFamily = tokens.displayFont,
+                                fontSize = 90.sp,
+                                lineHeight = 92.sp,
+                                fontWeight = FontWeight.Black,
+                                fontStyle = FontStyle.Italic,
+                                color = if (isOverspeed) Color(0xFFFB7185) else Color.White,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = unitLabel,
+                                fontFamily = tokens.displayFont,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = accent,
+                                letterSpacing = 3.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (telemetry.gearText.isNotBlank()) {
+                            GearBadgePill(
+                                gearText = telemetry.gearText,
+                                isEstimated = telemetry.isGearEstimated,
+                                accent = accent,
+                                compact = false
+                            )
+                        }
                     }
                 }
 
@@ -879,19 +983,21 @@ fun RallyChronoDashboard(
                 }
             }
 
-            BottomShortcutMediaBar(
-                uiState = uiState,
+            SignatureThemeDockBar(
+                items = cfg.dockItems,
+                iconShape = cfg.iconShape,
+                iconSizeDp = cfg.dockIconSizeDp,
+                verticalPaddingDp = cfg.dockVerticalPaddingDp,
+                itemSpacingDp = cfg.dockItemSpacingDp,
+                showLabels = cfg.showDockLabels,
+                isPlaying = uiState.isMediaPlaying,
                 accent = accent,
-                musicAppPkg = musicAppPkg,
+                onSlotClick = onDockSlotClick,
+                onCustomizeDock = onCustomizeDock,
                 onOpenMedia = onOpenMedia,
                 onPrevTrack = onPrevTrack,
                 onPlayPause = onPlayPause,
-                onNextTrack = onNextTrack,
-                onAssignShortcut = { idx -> pickingShortcutSlot = idx },
-                onOpenMusicApp = {
-                    if (musicAppPkg.isNotBlank()) launchAppByPackage(context, musicAppPkg) else onOpenMedia()
-                },
-                onNotify = onNotify
+                onNextTrack = onNextTrack
             )
         }
     }

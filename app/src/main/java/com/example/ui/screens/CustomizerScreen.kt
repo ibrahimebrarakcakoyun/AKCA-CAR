@@ -4,6 +4,9 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,6 +39,8 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
@@ -49,6 +54,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -162,7 +168,8 @@ fun CustomizerScreen(
     onClearFixedShortcut: (index: Int) -> Unit = {},
     onConnectObd: (address: String, name: String) -> Unit = { _, _ -> },
     onDisconnectObd: () -> Unit = {},
-    onListPairedObd: () -> List<ObdDeviceOption> = { emptyList() }
+    onListPairedObd: () -> List<ObdDeviceOption> = { emptyList() },
+    onOpenGuide: () -> Unit = {}
 ) {
     val tokens = LocalCockpitTokens.current
     var showDockCustomizer by remember { mutableStateOf(false) }
@@ -263,7 +270,8 @@ fun CustomizerScreen(
                 onCheckAppUpdate = onCheckAppUpdate,
                 onInstallAppUpdate = onInstallAppUpdate,
                 onRequestDefaultLauncher = onRequestDefaultLauncher,
-                onResetAll = onResetAll
+                onResetAll = onResetAll,
+                onOpenGuide = onOpenGuide
             )
         }
     }
@@ -369,20 +377,109 @@ fun CustomizerScreen(
                         )
 
                         Spacer(modifier = Modifier.height(4.dp))
+                        val activeGroupTitle = remember(uiState.customizeTab) {
+                            SETTINGS_GROUPS.firstOrNull { uiState.customizeTab in it.second }?.first
+                                ?: SETTINGS_GROUPS.first().first
+                        }
+                        var expandedGroups by remember { mutableStateOf(setOf(activeGroupTitle)) }
+                        LaunchedEffect(activeGroupTitle) {
+                            if (activeGroupTitle !in expandedGroups) {
+                                expandedGroups = expandedGroups + activeGroupTitle
+                            }
+                        }
                         SETTINGS_GROUPS.forEach { (groupTitle, tabs) ->
-                            Text(
-                                text = groupTitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = tokens.muted,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(start = 6.dp, top = 8.dp, bottom = 2.dp)
-                            )
-                            tabs.forEach { tab ->
-                                CategorySidebarItem(
-                                    tab = tab,
-                                    selected = tab == uiState.customizeTab,
-                                    onClick = { onSelectTab(tab) }
-                                )
+                            val isExpanded = groupTitle in expandedGroups
+                            val containsActive = uiState.customizeTab in tabs
+                            Surface(
+                                onClick = {
+                                    expandedGroups = if (isExpanded) {
+                                        expandedGroups - groupTitle
+                                    } else {
+                                        expandedGroups + groupTitle
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (containsActive) {
+                                    tokens.primary.copy(alpha = 0.12f)
+                                } else {
+                                    tokens.surface.copy(alpha = 0.62f)
+                                },
+                                border = BorderStroke(
+                                    width = if (containsActive) 1.dp else 0.75.dp,
+                                    color = if (containsActive) {
+                                        tokens.primary.copy(alpha = 0.42f)
+                                    } else {
+                                        tokens.muted.copy(alpha = 0.22f)
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_group_${shortGroupLabel(groupTitle).lowercase()}")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        if (containsActive) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(tokens.primary)
+                                            )
+                                        }
+                                        Text(
+                                            text = groupTitle,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (containsActive) tokens.primary else tokens.onSurface,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "${tabs.size}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = tokens.muted
+                                        )
+                                        Icon(
+                                            imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                            contentDescription = if (isExpanded) "Daralt" else "Genişlet",
+                                            tint = if (containsActive) tokens.primary else tokens.muted,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            AnimatedVisibility(
+                                visible = isExpanded,
+                                enter = expandVertically(),
+                                exit = shrinkVertically()
+                            ) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(start = 6.dp, bottom = 4.dp)
+                                ) {
+                                    tabs.forEach { tab ->
+                                        CategorySidebarItem(
+                                            tab = tab,
+                                            selected = tab == uiState.customizeTab,
+                                            onClick = { onSelectTab(tab) }
+                                        )
+                                    }
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.height(10.dp))
