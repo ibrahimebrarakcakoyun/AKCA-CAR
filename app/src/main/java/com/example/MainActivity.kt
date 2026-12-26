@@ -81,6 +81,16 @@ class MainActivity : ComponentActivity() {
         viewModel.onAppResumed()
     }
 
+    override fun onPause() {
+        viewModel.flushPersistentState()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        viewModel.flushPersistentState()
+        super.onStop()
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_ESCAPE) {
             onBackPressedDispatcher.onBackPressed()

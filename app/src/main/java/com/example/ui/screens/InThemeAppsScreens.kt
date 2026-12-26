@@ -428,15 +428,31 @@ fun NavCompassScreen(
                 }
             }
 
+            val liveMapCard: @Composable (Modifier) -> Unit = { mod ->
+                com.example.ui.components.EmbeddedLiveMapPanel(
+                    gps = gps,
+                    defaultMapAppPackage = cfg.defaultMapAppPackage,
+                    defaultMapAppLabel = cfg.defaultMapAppLabel,
+                    accent = tokens.primary,
+                    isLightMap = cfg.isLightTheme,
+                    compact = false,
+                    onRequestGps = onRequestGps,
+                    modifier = mod
+                )
+            }
+
             if (isLandscape) {
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(tokens.widgetSpacing)) {
-                    compassCard(Modifier.weight(1f).fillMaxHeight())
-                    statsCard(Modifier.weight(1.1f).fillMaxHeight())
+                    liveMapCard(Modifier.weight(1.35f).fillMaxHeight())
+                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(tokens.widgetSpacing)) {
+                        compassCard(Modifier.weight(1.1f).fillMaxWidth())
+                        statsCard(Modifier.weight(1f).fillMaxWidth())
+                    }
                 }
             } else {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(tokens.widgetSpacing)) {
-                    compassCard(Modifier.weight(1.2f).fillMaxWidth())
-                    statsCard(Modifier.weight(1f).fillMaxWidth())
+                    liveMapCard(Modifier.weight(1.25f).fillMaxWidth())
+                    statsCard(Modifier.weight(0.9f).fillMaxWidth())
                 }
             }
         }
@@ -814,41 +830,86 @@ fun InThemeBrowserScreen(
             }
         }
 
+        var rendererCrashed by remember { mutableStateOf(false) }
+
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 6.dp)
                 .clip(RoundedCornerShape(tokens.cornerRadius))
-                .background(Color.White)
+                .background(if (rendererCrashed) tokens.surface else Color.White)
         ) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                                val nextUrl = request?.url?.toString() ?: return false
-                                return if (nextUrl.startsWith("https://") || nextUrl.startsWith("http://")) {
-                                    urlInput = nextUrl
-                                    false
-                                } else {
-                                    true // Stay strictly inside AKCA CAR!
-                                }
-                            }
-
-                            override fun onPageFinished(view: WebView?, url: String?) {
-                                super.onPageFinished(view, url)
-                                canWebGoBack = view?.canGoBack() == true
-                            }
-                        }
-                        loadUrl(urlInput)
-                        webViewRef = this
+            if (rendererCrashed) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Tarayıcı motoru yeniden başlatılmalı",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = tokens.onSurface
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = { rendererCrashed = false }) {
+                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Yeniden Yükle")
                     }
                 }
-            )
+            } else {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                    val nextUrl = request?.url?.toString() ?: return false
+                                    return if (nextUrl.startsWith("https://") || nextUrl.startsWith("http://")) {
+                                        urlInput = nextUrl
+                                        false
+                                    } else {
+                                        true // Stay strictly inside AKCA CAR!
+                                    }
+                                }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    super.onPageFinished(view, url)
+                                    canWebGoBack = view?.canGoBack() == true
+                                }
+
+                                override fun onRenderProcessGone(
+                                    view: WebView?,
+                                    detail: android.webkit.RenderProcessGoneDetail?
+                                ): Boolean {
+                                    rendererCrashed = true
+                                    runCatching {
+                                        (view?.parent as? android.view.ViewGroup)?.removeView(view)
+                                        view?.destroy()
+                                    }
+                                    webViewRef = null
+                                    return true
+                                }
+                            }
+                            loadUrl(urlInput)
+                            webViewRef = this
+                        }
+                    },
+                    onRelease = { wv ->
+                        runCatching {
+                            wv.stopLoading()
+                            wv.removeAllViews()
+                            wv.destroy()
+                        }
+                        if (webViewRef === wv) webViewRef = null
+                    }
+                )
+            }
         }
     }
 }

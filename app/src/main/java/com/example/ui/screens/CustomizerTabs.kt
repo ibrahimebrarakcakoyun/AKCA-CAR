@@ -304,7 +304,7 @@ fun ThemesQuickTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SectionHeader("Tema Aileleri (${uiState.allPresets.size} varyasyon)")
+                SectionHeader("Tema Aileleri (${families.size} kategori • ${uiState.allPresets.size} tema)")
                 TextButton(
                     onClick = onOpenFullThemes,
                     modifier = Modifier.testTag("settings_open_full_themes_button")
@@ -326,8 +326,6 @@ fun ThemesQuickTab(
                             val selected = activeChild != null
                             val cover = activeChild ?: family.presets.first()
                             val primary = Color(cover.primaryHex)
-                            val bg = Color(cover.backgroundHex)
-                            val wp = BuiltInCatalog.wallpaperDrawable(cover.wallpaperId)
 
                             Surface(
                                 onClick = {
@@ -348,40 +346,35 @@ fun ThemesQuickTab(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(58.dp)
-                                            .background(bg)
+                                            .height(74.dp)
                                     ) {
-                                        if (wp != null) {
-                                            Image(
-                                                painter = painterResource(wp),
-                                                contentDescription = null,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        }
+                                        ThemeMiniSchematic(
+                                            preset = cover,
+                                            category = family.category,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
                                         Row(
                                             modifier = Modifier
                                                 .align(Alignment.BottomStart)
-                                                .padding(8.dp),
+                                                .padding(6.dp),
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             family.presets.take(5).forEach { v ->
-                                                Box(Modifier.size(11.dp).clip(CircleShape).background(Color(v.primaryHex)))
+                                                Box(Modifier.size(10.dp).clip(CircleShape).background(Color(v.primaryHex)))
                                             }
                                         }
-                                        family.badge?.let { badge ->
-                                            Surface(
-                                                shape = RoundedCornerShape(50),
-                                                color = primary,
-                                                modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
-                                            ) {
-                                                Text(
-                                                    text = badge,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = Color.White,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
-                                            }
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = primary,
+                                            modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
+                                        ) {
+                                            Text(
+                                                text = family.badge ?: family.category.badge,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = readableOnColor(primary),
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
                                         }
                                         if (selected) {
                                             Icon(
@@ -399,12 +392,13 @@ fun ThemesQuickTab(
                                         Text(
                                             text = family.title,
                                             style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
                                             color = if (selected) tokens.primary else tokens.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = if (activeChild != null) activeChild.name else "${family.presets.size} varyasyon",
+                                            text = if (activeChild != null) activeChild.name else "${family.presets.size} tema",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = tokens.muted,
                                             maxLines = 1,
@@ -1369,7 +1363,8 @@ fun SpeedAndSafetyTab(
     uiState: CockpitUiState,
     onRequestGps: () -> Unit,
     onDisableGps: () -> Unit,
-    onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit
+    onMutate: ((CockpitConfig) -> CockpitConfig) -> Unit,
+    onNotify: (String) -> Unit = {}
 ) {
     val cfg = uiState.config
     val tokens = LocalCockpitTokens.current
@@ -1406,6 +1401,20 @@ fun SpeedAndSafetyTab(
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.muted
             )
+    }
+
+    CollapsibleSectionCard(
+        title = "Varsayılan Harita Uygulaması",
+        subtitle = cfg.defaultMapAppLabel.ifBlank { "Otomatik (Sistem Seçici)" },
+        badge = if (cfg.defaultMapAppPackage.isNotBlank()) "SEÇİLİ" else null,
+        badgeColor = StatusGreen,
+        initiallyExpanded = true
+    ) {
+        DefaultMapAppContent(
+            config = cfg,
+            onMutate = onMutate,
+            onNotify = onNotify
+        )
     }
 
     // Traffic Sign Speed Limit & Overspeed Warning card (strictly automatic: online GPS, offline cache)

@@ -255,3 +255,111 @@ suspend fun loadAppIconBitmap(context: Context, packageName: String): ImageBitma
         loaded
     }
 }
+
+data class MapAppOption(
+    val label: String,
+    val packageName: String,
+    val iconBitmap: ImageBitmap?,
+    val isDetectedMapApp: Boolean
+)
+
+@Volatile
+private var cachedMapApps: List<MapAppOption>? = null
+
+private val knownMapKeywords = listOf(
+    "maps", "google.android.apps.maps", "yandex", "navi", "waze",
+    "osmand", "here", "sygic", "igo", "tomtom", "map", "harita",
+    "nav", "gps", "2gis", "petal", "organicmaps", "mapsme", "moovit"
+)
+
+suspend fun loadInstalledMapApps(
+    context: Context,
+    forceRefresh: Boolean = false
+): List<MapAppOption> {
+    if (!forceRefresh) {
+        cachedMapApps?.let { return it }
+    }
+    return withContext(Dispatchers.IO) {
+        val pm = context.packageManager
+        val selfPackage = context.packageName
+        val geoIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q=0,0"))
+        val geoHandlers = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(geoIntent, PackageManager.ResolveInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(geoIntent, 0)
+            }
+        }.getOrDefault(emptyList())
+            .mapNotNull { it.activityInfo?.packageName }
+            .toSet()
+
+        val launcherApps = loadInstalledApps(context, forceRefresh = forceRefresh)
+        val turkishCollator = Collator.getInstance(Locale.forLanguageTag("tr-TR")).apply {
+            strength = Collator.PRIMARY
+        }
+
+        val seenPackages = HashSet<String>()
+        val result = launcherApps
+            .filter { it.packageName != selfPackage && seenPackages.add(it.packageName) }
+            .map { app ->
+                val lowerPkg = app.packageName.lowercase(Locale.ROOT)
+                val lowerLabel = app.label.lowercase(Locale.ROOT)
+                val isMap = app.packageName in geoHandlers ||
+                    knownMapKeywords.any { lowerPkg.contains(it) || lowerLabel.contains(it) }
+                MapAppOption(
+                    label = app.label,
+                    packageName = app.packageName,
+                    iconBitmap = app.iconBitmap,
+                    isDetectedMapApp = isMap
+                )
+            }
+            .sortedWith { a, b ->
+                when {
+                    a.isDetectedMapApp && !b.isDetectedMapApp -> -1
+                    !a.isDetectedMapApp && b.isDetectedMapApp -> 1
+                    else -> turkishCollator.compare(a.label, b.label)
+                }
+            }
+        cachedMapApps = result
+        result
+    }
+}
+
+/**
+ * Launches the user's chosen default map/navigation app using a `geo:` intent centered at
+ * the current GPS coordinates (if available), falling back to the app launcher intent.
+ */
+fun launchDefaultMapApp(
+    context: Context,
+    packageName: String,
+    latitude: Double? = null,
+    longitude: Double? = null,
+    label: String = "Konumum"
+): Boolean {
+    val pkg = packageName.trim()
+    val hasCoords = latitude != null && longitude != null &&
+        !(latitude == 0.0 && longitude == 0.0)
+    val geoUri = if (hasCoords) {
+        val latStr = String.format(Locale.US, "%.6f", latitude)
+        val lonStr = String.format(Locale.US, "%.6f", longitude)
+        android.net.Uri.parse("geo:$latStr,$lonStr?z=15&q=$latStr,$lonStr(${android.net.Uri.encode(label)})")
+    } else {
+        android.net.Uri.parse("geo:0,0?z=12")
+    }
+
+    if (pkg.isNotEmpty()) {
+        val targetedGeo = Intent(Intent.ACTION_VIEW, geoUri).apply {
+            setPackage(pkg)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (runCatching { context.startActivity(targetedGeo) }.isSuccess) return true
+        if (launchAppByPackage(context, pkg)) return true
+    }
+
+    val genericGeo = Intent(Intent.ACTION_VIEW, geoUri).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    return runCatching { context.startActivity(genericGeo) }.isSuccess
+}
+

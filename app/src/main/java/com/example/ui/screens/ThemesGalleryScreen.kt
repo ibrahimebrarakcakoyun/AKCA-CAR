@@ -4,9 +4,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,21 +19,25 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
@@ -41,6 +47,7 @@ import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,7 +64,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -65,12 +80,405 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.model.BuiltInCatalog
 import com.example.model.ThemePreset
 import com.example.ui.components.CockpitCard
 import com.example.ui.theme.LocalCockpitTokens
 import com.example.viewmodel.CockpitUiState
+import kotlin.math.cos
+import kotlin.math.sin
+
+internal fun readableOnColor(background: Color): Color =
+    if (background.luminance() > 0.52f) Color(0xFF0B0F17) else Color.White
+
+@Composable
+internal fun ThemeMiniSchematic(
+    preset: ThemePreset,
+    category: BuiltInCatalog.ThemeCategory,
+    modifier: Modifier = Modifier
+) {
+    val primary = Color(preset.primaryHex)
+    val secondary = Color(preset.secondaryHex)
+    val bg = Color(preset.backgroundHex)
+    val surf = Color(preset.surfaceHex)
+    val onBg = if (preset.isLight) Color(0xFF0F172A) else Color.White
+    val wp = BuiltInCatalog.wallpaperDrawable(preset.wallpaperId)
+
+    Box(modifier = modifier.background(bg)) {
+        if (wp != null) {
+            Image(
+                painter = painterResource(wp),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                bg.copy(alpha = 0.55f),
+                                bg.copy(alpha = 0.72f)
+                            )
+                        )
+                    )
+            )
+        }
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            when (category) {
+                BuiltInCatalog.ThemeCategory.FOCUS -> {
+                    val cx = w * 0.5f
+                    val cy = h * 0.54f
+                    val r = minOf(w, h) * 0.34f
+                    drawArc(
+                        color = onBg.copy(alpha = 0.16f),
+                        startAngle = 145f,
+                        sweepAngle = 250f,
+                        useCenter = false,
+                        topLeft = Offset(cx - r, cy - r),
+                        size = Size(r * 2f, r * 2f),
+                        style = Stroke(width = 6f, cap = StrokeCap.Round)
+                    )
+                    drawArc(
+                        color = primary,
+                        startAngle = 145f,
+                        sweepAngle = 155f,
+                        useCenter = false,
+                        topLeft = Offset(cx - r, cy - r),
+                        size = Size(r * 2f, r * 2f),
+                        style = Stroke(width = 6.5f, cap = StrokeCap.Round)
+                    )
+                    drawRoundRect(
+                        color = onBg.copy(alpha = 0.85f),
+                        topLeft = Offset(cx - r * 0.42f, cy - 6f),
+                        size = Size(r * 0.84f, 12f),
+                        cornerRadius = CornerRadius(6f, 6f)
+                    )
+                    val eqCount = 7
+                    val eqW = r * 1.4f
+                    val startX = cx - eqW / 2f
+                    val barStep = eqW / eqCount
+                    val heights = floatArrayOf(0.35f, 0.75f, 1f, 0.55f, 0.9f, 0.6f, 0.35f)
+                    for (i in 0 until eqCount) {
+                        val bh = h * 0.14f * heights[i]
+                        drawRoundRect(
+                            color = if (i % 2 == 0) primary.copy(alpha = 0.85f) else secondary.copy(alpha = 0.85f),
+                            topLeft = Offset(startX + i * barStep + 2f, h * 0.84f - bh),
+                            size = Size(barStep - 4f, bh),
+                            cornerRadius = CornerRadius(3f, 3f)
+                        )
+                    }
+                }
+
+                BuiltInCatalog.ThemeCategory.MAP -> {
+                    // Left live map tile
+                    val mapW = w * 0.36f
+                    val mapH = h * 0.68f
+                    val mapTop = h * 0.16f
+                    val mapLeft = w * 0.05f
+                    drawRoundRect(
+                        color = if (preset.isLight) Color(0xFFDDE5EE) else Color(0xFF0E1B28),
+                        topLeft = Offset(mapLeft, mapTop),
+                        size = Size(mapW, mapH),
+                        cornerRadius = CornerRadius(12f, 12f)
+                    )
+                    // Mini road grid inside map
+                    val roadColor = if (preset.isLight) Color(0xFFFFFFFF) else Color(0xFF28425B)
+                    drawLine(roadColor, Offset(mapLeft + 4f, mapTop + mapH * 0.3f), Offset(mapLeft + mapW - 4f, mapTop + mapH * 0.52f), strokeWidth = 3f)
+                    drawLine(roadColor, Offset(mapLeft + mapW * 0.35f, mapTop + 4f), Offset(mapLeft + mapW * 0.62f, mapTop + mapH - 4f), strokeWidth = 3f)
+                    drawLine(primary.copy(alpha = 0.9f), Offset(mapLeft + mapW * 0.22f, mapTop + mapH * 0.82f), Offset(mapLeft + mapW * 0.54f, mapTop + mapH * 0.32f), strokeWidth = 4f, cap = StrokeCap.Round)
+                    drawCircle(color = primary.copy(alpha = 0.28f), radius = 11f, center = Offset(mapLeft + mapW * 0.5f, mapTop + mapH * 0.44f))
+                    drawCircle(color = primary, radius = 5f, center = Offset(mapLeft + mapW * 0.5f, mapTop + mapH * 0.44f))
+                    drawRoundRect(
+                        color = primary.copy(alpha = 0.45f),
+                        topLeft = Offset(mapLeft, mapTop),
+                        size = Size(mapW, mapH),
+                        cornerRadius = CornerRadius(12f, 12f),
+                        style = Stroke(width = 2f)
+                    )
+
+                    // Center speed block + mini road lines
+                    val cx = w * 0.52f
+                    drawRoundRect(
+                        color = onBg.copy(alpha = 0.92f),
+                        topLeft = Offset(cx - w * 0.065f, h * 0.24f),
+                        size = Size(w * 0.13f, h * 0.18f),
+                        cornerRadius = CornerRadius(6f, 6f)
+                    )
+                    drawRoundRect(
+                        color = primary,
+                        topLeft = Offset(cx - w * 0.08f, h * 0.50f),
+                        size = Size(w * 0.16f, 5f),
+                        cornerRadius = CornerRadius(3f, 3f)
+                    )
+                    drawLine(primary.copy(alpha = 0.35f), Offset(cx - w * 0.03f, h * 0.62f), Offset(cx - w * 0.09f, h * 0.90f), strokeWidth = 2f)
+                    drawLine(primary.copy(alpha = 0.35f), Offset(cx + w * 0.03f, h * 0.62f), Offset(cx + w * 0.09f, h * 0.90f), strokeWidth = 2f)
+                    drawCircle(color = onBg.copy(alpha = 0.72f), radius = 7f, center = Offset(cx, h * 0.76f))
+
+                    // Right media card
+                    val rLeft = w * 0.66f
+                    val rW = w * 0.29f
+                    drawRoundRect(
+                        color = surf.copy(alpha = 0.9f),
+                        topLeft = Offset(rLeft, mapTop),
+                        size = Size(rW, mapH),
+                        cornerRadius = CornerRadius(12f, 12f)
+                    )
+                    drawRoundRect(
+                        color = secondary.copy(alpha = 0.72f),
+                        topLeft = Offset(rLeft + 8f, mapTop + 10f),
+                        size = Size(rW - 16f, mapH * 0.38f),
+                        cornerRadius = CornerRadius(6f, 6f)
+                    )
+                    drawRoundRect(
+                        color = onBg.copy(alpha = 0.7f),
+                        topLeft = Offset(rLeft + 8f, mapTop + mapH * 0.6f),
+                        size = Size(rW * 0.65f, 5f),
+                        cornerRadius = CornerRadius(3f, 3f)
+                    )
+                    drawRoundRect(
+                        color = primary,
+                        topLeft = Offset(rLeft + 8f, mapTop + mapH * 0.76f),
+                        size = Size(rW * 0.48f, 4f),
+                        cornerRadius = CornerRadius(2f, 2f)
+                    )
+                }
+
+                BuiltInCatalog.ThemeCategory.DIGITAL -> {
+                    // Left wing card
+                    drawRoundRect(
+                        color = surf.copy(alpha = 0.85f),
+                        topLeft = Offset(w * 0.06f, h * 0.22f),
+                        size = Size(w * 0.24f, h * 0.56f),
+                        cornerRadius = CornerRadius(10f, 10f)
+                    )
+                    drawRoundRect(
+                        color = primary.copy(alpha = 0.8f),
+                        topLeft = Offset(w * 0.09f, h * 0.34f),
+                        size = Size(w * 0.16f, 6f),
+                        cornerRadius = CornerRadius(3f, 3f)
+                    )
+                    drawRoundRect(
+                        color = onBg.copy(alpha = 0.45f),
+                        topLeft = Offset(w * 0.09f, h * 0.50f),
+                        size = Size(w * 0.12f, 5f),
+                        cornerRadius = CornerRadius(3f, 3f)
+                    )
+
+                    // Right wing card
+                    drawRoundRect(
+                        color = surf.copy(alpha = 0.85f),
+                        topLeft = Offset(w * 0.70f, h * 0.22f),
+                        size = Size(w * 0.24f, h * 0.56f),
+                        cornerRadius = CornerRadius(10f, 10f)
+                    )
+                    drawRoundRect(
+                        color = secondary.copy(alpha = 0.85f),
+                        topLeft = Offset(w * 0.73f, h * 0.34f),
+                        size = Size(w * 0.16f, 6f),
+                        cornerRadius = CornerRadius(3f, 3f)
+                    )
+                    drawRoundRect(
+                        color = onBg.copy(alpha = 0.45f),
+                        topLeft = Offset(w * 0.73f, h * 0.50f),
+                        size = Size(w * 0.12f, 5f),
+                        cornerRadius = CornerRadius(3f, 3f)
+                    )
+
+                    // Center OLED speed HUD + horizon bar
+                    val cx = w * 0.5f
+                    drawLine(primary.copy(alpha = 0.45f), Offset(w * 0.34f, h * 0.24f), Offset(w * 0.66f, h * 0.24f), strokeWidth = 3f, cap = StrokeCap.Round)
+                    drawRoundRect(
+                        color = onBg.copy(alpha = 0.92f),
+                        topLeft = Offset(cx - w * 0.09f, h * 0.34f),
+                        size = Size(w * 0.18f, h * 0.22f),
+                        cornerRadius = CornerRadius(6f, 6f)
+                    )
+                    drawRoundRect(
+                        color = primary.copy(alpha = 0.24f),
+                        topLeft = Offset(w * 0.34f, h * 0.70f),
+                        size = Size(w * 0.32f, 8f),
+                        cornerRadius = CornerRadius(4f, 4f)
+                    )
+                    drawRoundRect(
+                        color = primary,
+                        topLeft = Offset(w * 0.34f, h * 0.70f),
+                        size = Size(w * 0.20f, 8f),
+                        cornerRadius = CornerRadius(4f, 4f)
+                    )
+                }
+
+                BuiltInCatalog.ThemeCategory.ANALOG -> {
+                    val r = minOf(w * 0.18f, h * 0.34f)
+                    val cy = h * 0.52f
+                    val centers = listOf(w * 0.28f to -2.2f, w * 0.72f to -0.8f)
+                    centers.forEachIndexed { idx, (cx, needleAngle) ->
+                        drawCircle(color = surf.copy(alpha = 0.9f), radius = r, center = Offset(cx, cy))
+                        drawCircle(
+                            color = if (idx == 0) primary else secondary,
+                            radius = r,
+                            center = Offset(cx, cy),
+                            style = Stroke(width = 3.5f)
+                        )
+                        for (t in 0..8) {
+                            val ang = Math.toRadians((135 + t * 33.75))
+                            val ix = cx + cos(ang).toFloat() * (r * 0.72f)
+                            val iy = cy + sin(ang).toFloat() * (r * 0.72f)
+                            val ox = cx + cos(ang).toFloat() * (r * 0.88f)
+                            val oy = cy + sin(ang).toFloat() * (r * 0.88f)
+                            drawLine(onBg.copy(alpha = 0.55f), Offset(ix, iy), Offset(ox, oy), strokeWidth = 2f)
+                        }
+                        val nx = cx + cos(needleAngle) * (r * 0.65f)
+                        val ny = cy + sin(needleAngle) * (r * 0.65f)
+                        drawLine(
+                            color = if (idx == 0) primary else Color(0xFFEF4444),
+                            start = Offset(cx, cy),
+                            end = Offset(nx, ny),
+                            strokeWidth = 3.5f,
+                            cap = StrokeCap.Round
+                        )
+                        drawCircle(color = onBg, radius = 3.5f, center = Offset(cx, cy))
+                    }
+                    drawRoundRect(
+                        color = onBg.copy(alpha = 0.75f),
+                        topLeft = Offset(w * 0.45f, cy - 6f),
+                        size = Size(w * 0.10f, 12f),
+                        cornerRadius = CornerRadius(6f, 6f)
+                    )
+                }
+
+                BuiltInCatalog.ThemeCategory.SPORT_RETRO -> {
+                    // WRC LED shift strip at top
+                    val ledCount = 8
+                    val ledSpan = w * 0.72f
+                    val ledStart = w * 0.14f
+                    val step = ledSpan / ledCount
+                    val ledColors = listOf(
+                        Color(0xFF22C55E), Color(0xFF22C55E), Color(0xFF84CC16),
+                        Color(0xFFFACC15), Color(0xFFF59E0B), Color(0xFFF97316),
+                        Color(0xFFEF4444), Color(0xFFEF4444)
+                    )
+                    for (i in 0 until ledCount) {
+                        drawRoundRect(
+                            color = ledColors[i].copy(alpha = if (i < 6) 0.95f else 0.35f),
+                            topLeft = Offset(ledStart + i * step + 2f, h * 0.16f),
+                            size = Size(step - 5f, 8f),
+                            cornerRadius = CornerRadius(3f, 3f)
+                        )
+                    }
+                    // Horizon perspective grid
+                    val horizonY = h * 0.60f
+                    drawLine(primary.copy(alpha = 0.7f), Offset(0f, horizonY), Offset(w, horizonY), strokeWidth = 2f)
+                    for (g in -3..3) {
+                        drawLine(
+                            color = primary.copy(alpha = 0.32f),
+                            start = Offset(w * 0.5f + g * w * 0.06f, horizonY),
+                            end = Offset(w * 0.5f + g * w * 0.24f, h),
+                            strokeWidth = 1.6f
+                        )
+                    }
+                    drawLine(secondary.copy(alpha = 0.35f), Offset(0f, h * 0.75f), Offset(w, h * 0.75f), strokeWidth = 1.5f)
+                    drawLine(secondary.copy(alpha = 0.45f), Offset(0f, h * 0.90f), Offset(w, h * 0.90f), strokeWidth = 1.5f)
+                    // Bold digital readout
+                    drawRoundRect(
+                        color = onBg.copy(alpha = 0.94f),
+                        topLeft = Offset(w * 0.36f, h * 0.34f),
+                        size = Size(w * 0.28f, h * 0.18f),
+                        cornerRadius = CornerRadius(6f, 6f)
+                    )
+                }
+
+                BuiltInCatalog.ThemeCategory.LAUNCHER_3D -> {
+                    val podY = h * 0.46f
+                    val pods = listOf(w * 0.22f to minOf(w, h) * 0.20f, w * 0.50f to minOf(w, h) * 0.26f, w * 0.78f to minOf(w, h) * 0.20f)
+                    pods.forEachIndexed { idx, (px, pr) ->
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(surf.copy(alpha = 0.95f), bg.copy(alpha = 0.85f)),
+                                center = Offset(px, podY),
+                                radius = pr
+                            ),
+                            radius = pr,
+                            center = Offset(px, podY)
+                        )
+                        drawCircle(
+                            color = if (idx == 1) primary else onBg.copy(alpha = 0.42f),
+                            radius = pr,
+                            center = Offset(px, podY),
+                            style = Stroke(width = if (idx == 1) 4f else 2.5f)
+                        )
+                        drawCircle(
+                            color = if (idx == 0) secondary else primary,
+                            radius = pr * 0.36f,
+                            center = Offset(px, podY)
+                        )
+                    }
+                    // Neon wave accent across bottom
+                    val path = Path().apply {
+                        moveTo(0f, h * 0.84f)
+                        cubicTo(w * 0.25f, h * 0.72f, w * 0.55f, h * 0.94f, w, h * 0.78f)
+                    }
+                    drawPath(path, color = primary.copy(alpha = 0.88f), style = Stroke(width = 3.5f, cap = StrokeCap.Round))
+                }
+
+                BuiltInCatalog.ThemeCategory.MODULAR -> {
+                    // Left hero bento card
+                    drawRoundRect(
+                        color = surf.copy(alpha = 0.88f),
+                        topLeft = Offset(w * 0.06f, h * 0.16f),
+                        size = Size(w * 0.46f, h * 0.54f),
+                        cornerRadius = CornerRadius(10f, 10f)
+                    )
+                    drawRoundRect(
+                        color = primary,
+                        topLeft = Offset(w * 0.11f, h * 0.28f),
+                        size = Size(w * 0.24f, 7f),
+                        cornerRadius = CornerRadius(4f, 4f)
+                    )
+                    drawRoundRect(
+                        color = onBg.copy(alpha = 0.45f),
+                        topLeft = Offset(w * 0.11f, h * 0.44f),
+                        size = Size(w * 0.32f, 5f),
+                        cornerRadius = CornerRadius(3f, 3f)
+                    )
+                    // Right stacked mini cards
+                    drawRoundRect(
+                        color = surf.copy(alpha = 0.86f),
+                        topLeft = Offset(w * 0.56f, h * 0.16f),
+                        size = Size(w * 0.38f, h * 0.24f),
+                        cornerRadius = CornerRadius(8f, 8f)
+                    )
+                    drawRoundRect(
+                        color = secondary,
+                        topLeft = Offset(w * 0.61f, h * 0.25f),
+                        size = Size(w * 0.18f, 5f),
+                        cornerRadius = CornerRadius(3f, 3f)
+                    )
+                    drawRoundRect(
+                        color = surf.copy(alpha = 0.86f),
+                        topLeft = Offset(w * 0.56f, h * 0.46f),
+                        size = Size(w * 0.38f, h * 0.24f),
+                        cornerRadius = CornerRadius(8f, 8f)
+                    )
+                    drawCircle(color = primary, radius = 6f, center = Offset(w * 0.66f, h * 0.58f))
+                    // Slim bottom dock strip
+                    drawRoundRect(
+                        color = onBg.copy(alpha = 0.18f),
+                        topLeft = Offset(w * 0.20f, h * 0.78f),
+                        size = Size(w * 0.60f, h * 0.12f),
+                        cornerRadius = CornerRadius(8f, 8f)
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun ThemesGalleryScreen(
@@ -90,7 +498,16 @@ fun ThemesGalleryScreen(
     var exportedCode by remember { mutableStateOf<String?>(null) }
 
     var selectedFamily by remember { mutableStateOf<BuiltInCatalog.ThemeFamily?>(null) }
+    var selectedCategory by remember { mutableStateOf<BuiltInCatalog.ThemeCategory?>(null) }
+
     val families = remember(uiState.allPresets) { BuiltInCatalog.groupIntoFamilies(uiState.allPresets) }
+    val categoryCounts = remember(uiState.allPresets) {
+        uiState.allPresets.groupingBy { BuiltInCatalog.categoryForPresetId(it.id) }.eachCount()
+    }
+    val filteredPresets = remember(uiState.allPresets, selectedCategory) {
+        val cat = selectedCategory ?: return@remember emptyList()
+        uiState.allPresets.filter { BuiltInCatalog.categoryForPresetId(it.id) == cat }
+    }
 
     Column(
         modifier = Modifier
@@ -126,10 +543,12 @@ fun ThemesGalleryScreen(
                     text = "Tema Koleksiyonu",
                     style = MaterialTheme.typography.headlineSmall,
                     color = tokens.onSurface,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${families.size} tema ailesi • ${uiState.allPresets.size} varyasyon",
+                    text = "${families.size} kategori • ${uiState.allPresets.size} tema",
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.muted
                 )
@@ -144,7 +563,7 @@ fun ThemesGalleryScreen(
                     .testTag("themes_open_settings_button")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -159,6 +578,34 @@ fun ThemesGalleryScreen(
             }
         }
 
+        // Category Filter Chips
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CategoryFilterChip(
+                label = "Tümü (${uiState.allPresets.size})",
+                selected = selectedCategory == null,
+                onClick = { selectedCategory = null },
+                testTag = "category_chip_all"
+            )
+            BuiltInCatalog.ThemeCategory.entries.forEach { category ->
+                val count = categoryCounts[category] ?: 0
+                if (count > 0) {
+                    CategoryFilterChip(
+                        label = "${category.label} ($count)",
+                        selected = selectedCategory == category,
+                        onClick = { selectedCategory = if (selectedCategory == category) null else category },
+                        testTag = "category_chip_${category.name.lowercase()}"
+                    )
+                }
+            }
+        }
+
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 210.dp),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
@@ -166,24 +613,69 @@ fun ThemesGalleryScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.weight(1f)
         ) {
-            items(families, key = { it.id }) { family ->
-                val isFamilyActive = family.presets.any { it.id == uiState.config.activePresetId }
-                val activeChild = family.presets.firstOrNull { it.id == uiState.config.activePresetId }
-                ThemeFamilyCard(
-                    family = family,
-                    activePreset = activeChild,
-                    isSelected = isFamilyActive,
-                    onClick = {
-                        if (family.presets.size == 1) {
-                            onSelectPreset(family.presets.first())
-                        } else {
-                            selectedFamily = family
+            if (selectedCategory == null) {
+                items(families, key = { it.id }) { family ->
+                    val isFamilyActive = family.presets.any { it.id == uiState.config.activePresetId }
+                    val activeChild = family.presets.firstOrNull { it.id == uiState.config.activePresetId }
+                    ThemeFamilyCard(
+                        family = family,
+                        activePreset = activeChild,
+                        isSelected = isFamilyActive,
+                        onClick = {
+                            if (family.presets.size == 1) {
+                                onSelectPreset(family.presets.first())
+                            } else {
+                                selectedFamily = family
+                            }
+                        }
+                    )
+                }
+            } else {
+                val activeCat = selectedCategory!!
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = tokens.primary.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, tokens.primary.copy(alpha = 0.28f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = tokens.primary
+                            ) {
+                                Text(
+                                    text = activeCat.badge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = readableOnColor(tokens.primary),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                            Text(
+                                text = activeCat.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
-                )
+                }
+                items(filteredPresets, key = { it.id }) { preset ->
+                    ThemePreviewCard(
+                        preset = preset,
+                        category = activeCat,
+                        isSelected = preset.id == uiState.config.activePresetId,
+                        onClick = { onSelectPreset(preset) }
+                    )
+                }
             }
 
-            // Neutral content catalog sync card (no hosting source wording anywhere)
+            // Neutral content catalog sync card
             item(span = { GridItemSpan(maxLineSpan) }) {
                 CockpitCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
@@ -266,9 +758,7 @@ fun ThemesGalleryScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             OutlinedButton(
-                                onClick = {
-                                    exportedCode = onExportCode()
-                                },
+                                onClick = { exportedCode = onExportCode() },
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("export_preset_button")
@@ -360,6 +850,7 @@ fun ThemesGalleryScreen(
             }
         )
     }
+
     selectedFamily?.let { family ->
         ThemeFamilyPickerDialog(
             family = family,
@@ -374,6 +865,41 @@ fun ThemesGalleryScreen(
 }
 
 @Composable
+private fun CategoryFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val tokens = LocalCockpitTokens.current
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (selected) tokens.primary else tokens.surface.copy(alpha = 0.85f),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) tokens.primary else tokens.muted.copy(alpha = 0.30f)
+        ),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .testTag(testTag)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) readableOnColor(tokens.primary) else tokens.onSurface,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
 fun ThemeFamilyPickerDialog(
     family: BuiltInCatalog.ThemeFamily,
     activePresetId: String,
@@ -381,61 +907,106 @@ fun ThemeFamilyPickerDialog(
     onDismiss: () -> Unit
 ) {
     val tokens = LocalCockpitTokens.current
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 920.dp)
+                .heightIn(max = 520.dp)
+                .padding(horizontal = 8.dp, vertical = 12.dp)
+                .testTag("theme_family_picker_dialog"),
+            shape = RoundedCornerShape(24.dp),
+            color = tokens.surface.copy(alpha = 0.98f),
+            border = BorderStroke(1.dp, tokens.primary.copy(alpha = 0.32f)),
+            tonalElevation = 8.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Header
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 10.dp, top = 14.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(family.title, fontWeight = FontWeight.Bold)
-                    family.badge?.let { badge ->
-                        Surface(shape = RoundedCornerShape(50), color = tokens.primary) {
-                            Text(
-                                text = badge,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = "${family.presets.size} varyasyon • Seçmek için dokunun",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tokens.muted
-                )
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                family.presets.chunked(2).forEach { pair ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        pair.forEach { preset ->
-                            Box(modifier = Modifier.weight(1f)) {
-                                ThemePreviewCard(
-                                    preset = preset,
-                                    isSelected = preset.id == activePresetId,
-                                    onClick = { onSelect(preset) }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = family.title,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = tokens.primary
+                            ) {
+                                Text(
+                                    text = family.badge ?: family.category.badge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = readableOnColor(tokens.primary),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                                 )
                             }
                         }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        Text(
+                            text = "${family.presets.size} varyasyon • ${family.category.description}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.muted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("theme_family_dialog_close")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Kapat",
+                            tint = tokens.onSurface
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = tokens.muted.copy(alpha = 0.2f))
+
+                // Responsive Scrollable Grid — never clips on landscape or portrait
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 180.dp),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                ) {
+                    items(family.presets, key = { it.id }) { preset ->
+                        ThemePreviewCard(
+                            preset = preset,
+                            category = BuiltInCatalog.categoryForPresetId(preset.id),
+                            isSelected = preset.id == activePresetId,
+                            onClick = { onSelect(preset) }
+                        )
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Kapat") }
         }
-    )
+    }
 }
 
 @Composable
@@ -447,11 +1018,6 @@ private fun ThemeFamilyCard(
 ) {
     val tokens = LocalCockpitTokens.current
     val cover = activePreset ?: family.presets.first()
-    val primary = Color(cover.primaryHex)
-    val secondary = Color(cover.secondaryHex)
-    val bg = Color(cover.backgroundHex)
-    val surf = Color(cover.surfaceHex)
-    val wp = BuiltInCatalog.wallpaperDrawable(cover.wallpaperId)
 
     Surface(
         modifier = Modifier
@@ -470,96 +1036,71 @@ private fun ThemeFamilyCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(106.dp)
-                    .background(bg)
+                    .height(112.dp)
             ) {
-                if (wp != null) {
-                    Image(
-                        painter = painterResource(wp),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-                Box(
+                ThemeMiniSchematic(
+                    preset = cover,
+                    category = family.category,
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                Row(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(10.dp)
+                        .align(Alignment.TopStart)
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.align(Alignment.CenterStart),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = tokens.primary
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(surf.copy(alpha = 0.84f))
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(42.dp)
-                                    .height(7.dp)
-                                    .clip(CircleShape)
-                                    .background(primary)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .width(28.dp)
-                                    .height(5.dp)
-                                    .clip(CircleShape)
-                                    .background(secondary)
-                            )
-                        }
+                        Text(
+                            text = family.badge ?: family.category.badge,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = readableOnColor(tokens.primary),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
                     }
-
-                    Row(
-                        modifier = Modifier.align(Alignment.TopStart),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color.Black.copy(alpha = 0.68f),
+                        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f))
                     ) {
-                        family.badge?.let { badge ->
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = tokens.primary
-                            ) {
-                                Text(
-                                    text = badge,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = Color.Black.copy(alpha = 0.62f),
-                            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.2f))
+                        Text(
+                            text = "${family.presets.size} tema",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+
+                if (isSelected) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = tokens.primary,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
+                            Icon(
+                                Icons.Filled.CheckCircle,
+                                contentDescription = null,
+                                tint = readableOnColor(tokens.primary),
+                                modifier = Modifier.size(11.dp)
+                            )
                             Text(
-                                text = "${family.presets.size} varyasyon",
+                                "AKTİF",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                fontWeight = FontWeight.Bold,
+                                color = readableOnColor(tokens.primary)
                             )
-                        }
-                    }
-
-                    if (isSelected) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = tokens.primary,
-                            modifier = Modifier.align(Alignment.TopEnd)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(11.dp))
-                                Text("AKTİF", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary)
-                            }
                         }
                     }
                 }
@@ -589,10 +1130,10 @@ private fun ThemeFamilyCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    family.presets.take(6).forEach { variant ->
+                    family.presets.take(7).forEach { variant ->
                         Box(
                             modifier = Modifier
-                                .size(15.dp)
+                                .size(14.dp)
                                 .clip(CircleShape)
                                 .background(Color(variant.primaryHex))
                         )
@@ -606,6 +1147,7 @@ private fun ThemeFamilyCard(
 @Composable
 private fun ThemePreviewCard(
     preset: ThemePreset,
+    category: BuiltInCatalog.ThemeCategory,
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
@@ -614,7 +1156,6 @@ private fun ThemePreviewCard(
     val secondary = Color(preset.secondaryHex)
     val bg = Color(preset.backgroundHex)
     val surf = Color(preset.surfaceHex)
-    val wp = BuiltInCatalog.wallpaperDrawable(preset.wallpaperId)
 
     Surface(
         modifier = Modifier
@@ -623,101 +1164,65 @@ private fun ThemePreviewCard(
             .clickable(onClick = onClick)
             .testTag("theme_card_${preset.id}"),
         shape = RoundedCornerShape(18.dp),
-        color = tokens.surface.copy(alpha = 0.88f),
+        color = tokens.surface.copy(alpha = 0.90f),
         border = BorderStroke(
             width = if (isSelected) 2.dp else 1.dp,
             color = if (isSelected) tokens.primary else tokens.muted.copy(alpha = 0.25f)
         )
     ) {
         Column {
-            // Live miniature cockpit preview
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(104.dp)
-                    .background(bg)
+                    .height(102.dp)
             ) {
-                if (wp != null) {
-                    Image(
-                        painter = painterResource(wp),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                ThemeMiniSchematic(
+                    preset = preset,
+                    category = category,
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color.Black.copy(alpha = 0.62f),
+                    border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.18f)),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                ) {
+                    Text(
+                        text = category.badge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(10.dp)
-                ) {
-                    // Mini cards inside preview
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(surf.copy(alpha = 0.82f))
-                                .padding(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(34.dp)
-                                    .height(7.dp)
-                                    .clip(CircleShape)
-                                    .background(primary)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.75f)
-                                    .height(5.dp)
-                                    .clip(CircleShape)
-                                    .background(if (preset.isLight) Color(0xFF334155) else Color.White.copy(alpha = 0.7f))
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(surf.copy(alpha = 0.85f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(primary.copy(alpha = 0.22f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(secondary)
-                                )
-                            }
-                        }
-                    }
 
-                    // Active badge top-right only when selected
-                    if (isSelected) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = tokens.primary,
-                            modifier = Modifier.align(Alignment.TopEnd)
+                if (isSelected) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = tokens.primary,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(11.dp))
-                                Text("AKTİF", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary)
-                            }
+                            Icon(
+                                Icons.Filled.CheckCircle,
+                                contentDescription = null,
+                                tint = readableOnColor(tokens.primary),
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                "AKTİF",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = readableOnColor(tokens.primary)
+                            )
                         }
                     }
                 }
@@ -730,6 +1235,7 @@ private fun ThemePreviewCard(
                 Text(
                     text = preset.name,
                     style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                     color = tokens.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -746,7 +1252,7 @@ private fun ThemePreviewCard(
                     listOf(primary, secondary, bg, surf).forEach { swatch ->
                         Box(
                             modifier = Modifier
-                                .size(14.dp)
+                                .size(13.dp)
                                 .clip(CircleShape)
                                 .background(swatch)
                         )

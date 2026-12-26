@@ -245,7 +245,8 @@ fun CustomizerScreen(
                 uiState = uiState,
                 onRequestGps = onRequestGps,
                 onDisableGps = onDisableGps,
-                onMutate = onMutate
+                onMutate = onMutate,
+                onNotify = onNotify
             )
 
             CustomizeTab.VEHICLE_OBD -> VehicleObdTab(

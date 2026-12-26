@@ -430,6 +430,78 @@ fun DashboardScreen(
                 renderSharedDockDialog()
                 return
             }
+            presetId.startsWith("glass2_") ||
+                presetId.startsWith("s5_") ||
+                presetId.startsWith("circle_") ||
+                presetId.startsWith("butterfly_") ||
+                presetId.startsWith("n6_") ||
+                presetId.startsWith("n7_") ||
+                presetId.startsWith("n2_") ||
+                presetId.startsWith("bento_") ||
+                presetId.startsWith("card_") ||
+                presetId.startsWith("line_") ||
+                presetId.startsWith("s1_") ||
+                presetId.startsWith("v1_") -> {
+                MapCockpitThemeScreen(
+                    presetId = presetId,
+                    uiState = uiState,
+                    actions = CockpitThemeActions(
+                        onRequestGps = onRequestGps,
+                        onOpenApps = onOpenApps,
+                        onOpenSettings = onOpenCustomize,
+                        onOpenThemes = onOpenThemes,
+                        onOpenMedia = onOpenMedia,
+                        onPlayPause = onPlayPause,
+                        onPrevTrack = onPrevTrack,
+                        onNextTrack = onNextTrack,
+                        onVolumeChange = onVolumeChange,
+                        onResetTrip = onResetTrip,
+                        onDockSlotClick = onDockSlotClick,
+                        onCustomizeDock = openDockCustomizer,
+                        onConnectObd = onConnectObd,
+                        onDisconnectObd = onDisconnectObd,
+                        onListPairedObd = onListPairedObd,
+                        onMutate = onMutate
+                    )
+                )
+                renderSharedDockDialog()
+                return
+            }
+            presetId.startsWith("n4_") ||
+                presetId.startsWith("n3_") ||
+                presetId.startsWith("n5_") ||
+                presetId.startsWith("style3d_") ||
+                presetId.startsWith("orbit_") ||
+                presetId.startsWith("bigicon_") ||
+                presetId.startsWith("s4_") ||
+                presetId.startsWith("classic_") && presetId != "classic_gt" ||
+                presetId.startsWith("flexure_") ||
+                presetId.startsWith("glass3d_") -> {
+                GaugeCockpitThemeScreen(
+                    presetId = presetId,
+                    uiState = uiState,
+                    actions = CockpitThemeActions(
+                        onRequestGps = onRequestGps,
+                        onOpenApps = onOpenApps,
+                        onOpenSettings = onOpenCustomize,
+                        onOpenThemes = onOpenThemes,
+                        onOpenMedia = onOpenMedia,
+                        onPlayPause = onPlayPause,
+                        onPrevTrack = onPrevTrack,
+                        onNextTrack = onNextTrack,
+                        onVolumeChange = onVolumeChange,
+                        onResetTrip = onResetTrip,
+                        onDockSlotClick = onDockSlotClick,
+                        onCustomizeDock = openDockCustomizer,
+                        onConnectObd = onConnectObd,
+                        onDisconnectObd = onDisconnectObd,
+                        onListPairedObd = onListPairedObd,
+                        onMutate = onMutate
+                    )
+                )
+                renderSharedDockDialog()
+                return
+            }
         }
     }
     val haptics = LocalHapticFeedback.current
@@ -533,6 +605,16 @@ fun DashboardScreen(
                         gps = uiState.gpsTelemetry,
                         modifier = Modifier.fillMaxSize(),
                         onLongClick = if (isEdit) null else ({ openInline(InlineEditTarget.COMPASS) })
+                    )
+                    WidgetId.MAP -> com.example.ui.components.EmbeddedLiveMapPanel(
+                        gps = uiState.gpsTelemetry,
+                        defaultMapAppPackage = config.defaultMapAppPackage,
+                        defaultMapAppLabel = config.defaultMapAppLabel,
+                        accent = tokens.primary,
+                        isLightMap = config.isLightTheme,
+                        compact = resolved == ResolvedLayout.COMPACT,
+                        onRequestGps = onRequestGps,
+                        modifier = Modifier.fillMaxSize()
                     )
                     WidgetId.NOTES -> NotesPreviewWidget(
                         notes = uiState.quickNotes,

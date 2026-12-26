@@ -116,10 +116,15 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     private var lastTripLat: Double? = null
     private var lastTripLon: Double? = null
     private var lastSpeedWarningElapsedMs: Long = 0L
+    private var lastTripSavedElapsedMs: Long = 0L
+    private var lastTripSavedDistance: Double = 0.0
+    private var lastTripSavedMaxSpeed: Float = 0f
 
     private companion object {
         const val UPDATE_CHECK_RESUME_INTERVAL_MS = 10L * 60L * 1000L
         const val UPDATE_CHECK_PERIODIC_INTERVAL_MS = 20L * 60L * 1000L
+        const val TRIP_SAVE_INTERVAL_MS = 10_000L
+        const val TRIP_SAVE_DISTANCE_DELTA_M = 20.0
     }
 
     private val _uiState = MutableStateFlow(
@@ -136,53 +141,74 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         localPlayer.setOnCompletionListener {
             playNextLocalOrSystem()
         }
+
+        // Instant synchronous restore from redundant power-loss-safe mirrors so cold boot
+        // never flashes default theme or resets settings to zero after a reboot.
+        val instantSnap = repository.loadSnapshotSync()
+        lastTripSavedDistance = instantSnap.tripStats.distanceMeters
+        lastTripSavedMaxSpeed = instantSnap.tripStats.maxSpeedKmh
+        val isDefaultInstant = DefaultLauncherHelper.isDefaultLauncher(application)
+        val (netUpInstant, netTypeInstant) = RoadSpeedLimitService.detectNetworkInfo(application)
+        _uiState.update {
+            it.copy(
+                config = instantSnap.config,
+                remotePresets = instantSnap.remotePresets,
+                syncMeta = instantSnap.syncMeta,
+                recentNumbers = instantSnap.recentNumbers,
+                quickNotes = instantSnap.quickNotes,
+                tripDistanceMeters = instantSnap.tripStats.distanceMeters,
+                maxSpeedKmh = instantSnap.tripStats.maxSpeedKmh,
+                playlist = instantSnap.playlist,
+                isDefaultLauncher = isDefaultInstant,
+                showDefaultLauncherPrompt = !isDefaultInstant,
+                showBootSplash = instantSnap.config.bootSplashEnabled,
+                isConfigLoaded = true,
+                updateStatusMessage = "Sürüm v${instantSnap.syncMeta.version} • Yerel ve güncel",
+                roadSpeedLimit = RoadSpeedLimitInfo(
+                    limitKmh = instantSnap.config.speedLimitFallbackKmh,
+                    roadLabel = if (netUpInstant) {
+                        defaultRoadLabelForLimit(instantSnap.config.speedLimitFallbackKmh)
+                    } else {
+                        "OFFLINE"
+                    },
+                    isFromLiveMap = false,
+                    isOfflineFallback = !netUpInstant,
+                    connectionType = if (netUpInstant) netTypeInstant else ""
+                )
+            )
+        }
+        MediaNotificationListener.setPreferredPackage(application, instantSnap.config.defaultMusicAppPackage)
+
         viewModelScope.launch {
-            val savedConfig = repository.configFlow.first()
-            val savedRemote = repository.remotePresetsFlow.first()
-            val savedMeta = repository.syncMetaFlow.first()
-            val savedNumbers = repository.recentNumbersFlow.first()
-            val savedNotes = repository.quickNotesFlow.first()
+            val reconciled = withContext(Dispatchers.IO) {
+                repository.reconcileAndLoadSnapshot()
+            }
+            val activeConfig = reconciled.config
+            lastTripSavedDistance = reconciled.tripStats.distanceMeters
+            lastTripSavedMaxSpeed = reconciled.tripStats.maxSpeedKmh
 
             _uiState.update {
                 it.copy(
-                    config = savedConfig,
-                    remotePresets = savedRemote,
-                    syncMeta = savedMeta,
-                    recentNumbers = savedNumbers,
-                    quickNotes = savedNotes,
-                    updateStatusMessage = "Sürüm v${savedMeta.version} • Yerel ve güncel"
+                    config = activeConfig,
+                    remotePresets = reconciled.remotePresets,
+                    syncMeta = reconciled.syncMeta,
+                    recentNumbers = reconciled.recentNumbers,
+                    quickNotes = reconciled.quickNotes,
+                    tripDistanceMeters = maxOf(it.tripDistanceMeters, reconciled.tripStats.distanceMeters),
+                    maxSpeedKmh = maxOf(it.maxSpeedKmh, reconciled.tripStats.maxSpeedKmh),
+                    playlist = it.playlist.ifEmpty { reconciled.playlist },
+                    updateStatusMessage = "Sürüm v${reconciled.syncMeta.version} • Yerel ve güncel"
                 )
             }
 
-            if (savedConfig.gpsSpeedEnabled && gpsTracker.hasLocationPermission()) {
+            if (activeConfig.gpsSpeedEnabled && gpsTracker.hasLocationPermission()) {
                 startGpsInternal()
             }
-            if (savedConfig.obdAutoConnect && savedConfig.obdDeviceAddress.isNotBlank() && obdManager.hasBluetoothPermission()) {
-                obdManager.connect(savedConfig.obdDeviceAddress, savedConfig.obdDeviceName.ifBlank { "OBD-II" })
+            if (activeConfig.obdAutoConnect && activeConfig.obdDeviceAddress.isNotBlank() && obdManager.hasBluetoothPermission()) {
+                obdManager.connect(activeConfig.obdDeviceAddress, activeConfig.obdDeviceName.ifBlank { "OBD-II" })
             }
 
-            val isDefault = DefaultLauncherHelper.isDefaultLauncher(getApplication())
-            val (netUp, netType) = RoadSpeedLimitService.detectNetworkInfo(getApplication())
-            _uiState.update {
-                it.copy(
-                    isDefaultLauncher = isDefault,
-                    showDefaultLauncherPrompt = !isDefault,
-                    showBootSplash = savedConfig.bootSplashEnabled,
-                    isConfigLoaded = true,
-                    roadSpeedLimit = RoadSpeedLimitInfo(
-                        limitKmh = savedConfig.speedLimitFallbackKmh,
-                        roadLabel = if (netUp) {
-                            defaultRoadLabelForLimit(savedConfig.speedLimitFallbackKmh)
-                        } else {
-                            "OFFLINE"
-                        },
-                        isFromLiveMap = false,
-                        isOfflineFallback = !netUp,
-                        connectionType = if (netUp) netType else ""
-                    )
-                )
-            }
-            MediaNotificationListener.setPreferredPackage(getApplication(), savedConfig.defaultMusicAppPackage)
+            MediaNotificationListener.setPreferredPackage(getApplication(), activeConfig.defaultMusicAppPackage)
             refreshMediaAccessAndSession()
             checkCatalogUpdates(silent = true)
             checkAppUpdate(silent = true)
@@ -410,9 +436,15 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun updateConfig(transform: (CockpitConfig) -> CockpitConfig) {
-        val prev = _uiState.value.config
-        val next = transform(prev)
-        _uiState.update { it.copy(config = next) }
+        var prevSnapshot = _uiState.value.config
+        var nextSnapshot = prevSnapshot
+        _uiState.update { state ->
+            prevSnapshot = state.config
+            nextSnapshot = transform(state.config)
+            state.copy(config = nextSnapshot)
+        }
+        val prev = prevSnapshot
+        val next = nextSnapshot
         if (prev.defaultMusicAppPackage != next.defaultMusicAppPackage) {
             MediaNotificationListener.setPreferredPackage(getApplication(), next.defaultMusicAppPackage)
         }
@@ -422,9 +454,27 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                 _uiState.update { it.copy(roadSpeedLimit = reevaluated) }
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repository.saveConfig(next)
         }
+    }
+
+    /**
+     * Synchronously commits all critical launcher state (theme, dock, settings, trip odometer,
+     * quick notes, recent numbers, and playlist) to durable local mirrors. Called on
+     * `onPause()` / `onStop()` so sudden ignition cuts never lose user data.
+     */
+    fun flushPersistentState() {
+        val state = _uiState.value
+        if (!state.isConfigLoaded) return
+        repository.saveConfigSync(state.config)
+        repository.saveTripStatsSync(state.tripDistanceMeters, state.maxSpeedKmh)
+        repository.saveRecentNumbersSync(state.recentNumbers)
+        repository.saveQuickNotesSync(state.quickNotes)
+        repository.savePlaylistSync(state.playlist)
+        lastTripSavedDistance = state.tripDistanceMeters
+        lastTripSavedMaxSpeed = state.maxSpeedKmh
+        lastTripSavedElapsedMs = SystemClock.elapsedRealtime()
     }
 
     fun onAppResumed() {
@@ -955,6 +1005,22 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun openDefaultMapApp() {
+        val state = _uiState.value
+        val gps = state.gpsTelemetry
+        val hasFix = gps.hasFix && !(gps.latitude == 0.0 && gps.longitude == 0.0)
+        val ok = com.example.system.launchDefaultMapApp(
+            context = getApplication(),
+            packageName = state.config.defaultMapAppPackage,
+            latitude = if (hasFix) gps.latitude else null,
+            longitude = if (hasFix) gps.longitude else null,
+            label = "Konumum"
+        )
+        if (!ok) {
+            showMessage("Harita uygulaması açılamadı. Ayarlar → Hız & Tabela'dan seçin.")
+        }
+    }
+
     fun saveRecentNumber(number: String) {
         val clean = number.trim()
         if (clean.isEmpty()) return
@@ -990,6 +1056,9 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         val merged = existing + tracks
         _uiState.update {
             it.copy(playlist = merged, snackbarMessage = "${tracks.size} ses dosyası eklendi")
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.savePlaylist(merged)
         }
         if (_uiState.value.currentTrackIndex < 0) {
             selectTrackAt(startIndex)
@@ -1356,6 +1425,20 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }
             }
+            val updatedTrip = _uiState.value
+            val nowTripMs = SystemClock.elapsedRealtime()
+            val tripDelta = updatedTrip.tripDistanceMeters - lastTripSavedDistance
+            val newMax = updatedTrip.maxSpeedKmh > lastTripSavedMaxSpeed + 0.5f
+            if (newMax || tripDelta >= TRIP_SAVE_DISTANCE_DELTA_M || (nowTripMs - lastTripSavedElapsedMs >= TRIP_SAVE_INTERVAL_MS && tripDelta > 0.0)) {
+                lastTripSavedElapsedMs = nowTripMs
+                lastTripSavedDistance = updatedTrip.tripDistanceMeters
+                lastTripSavedMaxSpeed = updatedTrip.maxSpeedKmh
+                val distSnap = updatedTrip.tripDistanceMeters
+                val maxSnap = updatedTrip.maxSpeedKmh
+                viewModelScope.launch(Dispatchers.IO) {
+                    repository.saveTripStats(distSnap, maxSnap)
+                }
+            }
             // Loud, clear automotive overspeed chime (rate-limited every 7s)
             val hasSpeedAlertSource = telemetry.hasFix || cfg.previewSpeedMode || _uiState.value.obdTelemetry.isConnected
             if (cfg.speedLimitEnabled && cfg.speedLimitSoundAlert && hasSpeedAlertSource) {
@@ -1372,6 +1455,9 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     fun resetTripStats() {
         lastTripLat = null
         lastTripLon = null
+        lastTripSavedDistance = 0.0
+        lastTripSavedMaxSpeed = 0f
+        lastTripSavedElapsedMs = SystemClock.elapsedRealtime()
         _uiState.update {
             it.copy(
                 tripStartElapsedMs = SystemClock.elapsedRealtime(),
@@ -1379,6 +1465,9 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                 maxSpeedKmh = 0f,
                 snackbarMessage = "Yolculuk verileri sıfırlandı"
             )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.saveTripStats(0.0, 0f)
         }
     }
 

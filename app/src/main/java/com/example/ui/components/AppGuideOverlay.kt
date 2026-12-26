@@ -90,17 +90,37 @@ data class GuideStep(
  * automatically appears again even if a user dismissed an older version.
  */
 object AppGuideCatalog {
-    const val CURRENT_GUIDE_VERSION: Int = 2
-    const val CURRENT_GUIDE_VERSION_LABEL: String = "Güncelleme Rehberi v2"
+    const val CURRENT_GUIDE_VERSION: Int = 3
+    const val CURRENT_GUIDE_VERSION_LABEL: String = "Güncelleme Rehberi v3"
 
     val steps: List<GuideStep> = listOf(
+        GuideStep(
+            id = "live_embedded_map",
+            title = "Canlı Harita & Varsayılan Harita",
+            description = "Ana ekranda ve 12 yeni haritalı temada aktif canlı harita görünür. Wi‑Fi, Bluetooth, USB veya hücresel internetin tamamını destekler; haritaya dokununca seçtiğiniz varsayılan harita uygulaması (Google Maps, Yandex, Waze vb.) açılır.",
+            locationHint = "Ayarlar → Sürüş & Güvenlik → Hız & Tabela → Varsayılan Harita",
+            icon = Icons.Filled.GpsFixed,
+            isNew = true,
+            actionLabel = "Harita Ayarına Git",
+            target = GuideTarget.SETTINGS_SPEED
+        ),
+        GuideStep(
+            id = "new_22_themes",
+            title = "22 Yeni Kokpit Teması Eklendi",
+            description = "Glass2, S5, Circle, Butterfly, N2–N7, 3D Zümrüt, Bento, Card, Line, S1, S4, V1, Orbit, Big Icon, Classic, Flexure ve 3D Krom temaları tüm kurallarla (saat & müzik, tahmini vites, sabit dock, büyük hız tabelası) eklendi.",
+            locationHint = "Tema Galerisi → Canlı Haritalı / Metalik & 3D Kokpitler",
+            icon = Icons.Filled.Palette,
+            isNew = true,
+            actionLabel = "Yeni Temaları Aç",
+            target = GuideTarget.THEMES
+        ),
         GuideStep(
             id = "gear_speedo",
             title = "Tahmini Vites (OBD Yokken)",
             description = "OBD cihazı bağlı olmasa bile hız göstergesinin hemen yanında aracınızın vites sayısına göre tahmini vites (ör. 5 ileri: 0–20 1., 20–40 2., 40–60 3., 60–80 4., 80+ 5.) gösterilir.",
             locationHint = "Ayarlar → Sürüş & Güvenlik → Araç & OBD → Vites Göstergesi",
             icon = Icons.Filled.Speed,
-            isNew = true,
+            isNew = false,
             actionLabel = "Vites Ayarlarına Git",
             target = GuideTarget.SETTINGS_VEHICLE
         ),
@@ -110,7 +130,7 @@ object AppGuideCatalog {
             description = "Yatay ekranlarda karmaşayı önlemek için Ayarlar menüsündeki ana kategori başlıklarına ve alt bölüm kartlarına dokunarak açıp kapatabilirsiniz.",
             locationHint = "Ayarlar ekranı sol menü ve sağ kart başlıkları",
             icon = Icons.Filled.Tune,
-            isNew = true,
+            isNew = false,
             actionLabel = "Ayarlara Git",
             target = GuideTarget.SETTINGS_LAYOUT
         ),

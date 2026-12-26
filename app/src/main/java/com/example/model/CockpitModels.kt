@@ -119,6 +119,7 @@ enum class WidgetId(val label: String, val subtitle: String) {
     CLIMATE("Klima Paneli", "Opsiyonel — dijital kliması olan araçlar için"),
     SHORTCUTS("Hızlı Kısayollar", "Seçilebilir tema içi kısayol düğmeleri"),
     COMPASS("Pusula ve Rakım", "Canlı GPS yön ve yükseklik"),
+    MAP("Canlı Harita", "Wi-Fi / BT / USB / Hücresel aktif harita"),
     NOTES("Hızlı Notlar", "Tema içi sürüş notları ve mesajlar"),
     VEHICLE_INFO("Araç Özeti", "Araç adı, aktif tema ve yerleşim")
 }
@@ -843,16 +844,420 @@ object BuiltInCatalog {
             defaultCornerRadius = 12,
             defaultGlow = 0.28f,
             defaultCardOpacity = 0.90f
+        ),
+        // --- 22 Yeni Kokpit Teması (Canlı Harita, Analog, Metalik & 3D) ---
+        ThemePreset(
+            id = "glass2_dark",
+            name = "Cam Kokpit (Glass2)",
+            subtitle = "Altıgen canlı harita • Arka araç • Gökkuşağı EQ",
+            isLight = false,
+            primaryHex = 0xFF38BDF8,
+            secondaryHex = 0xFFA855F7,
+            backgroundHex = 0xFF030711,
+            surfaceHex = 0xFF0A1426,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.DIGITAL_MINIMAL,
+            defaultFont = CockpitFont.ORBITRON,
+            defaultIconShape = IconShapeStyle.HEXAGON,
+            defaultCornerRadius = 18,
+            defaultGlow = 0.48f,
+            defaultCardOpacity = 0.80f
+        ),
+        ThemePreset(
+            id = "s5_angled",
+            name = "Açısal Kokpit (S5)",
+            subtitle = "Eğimli harita • Turuncu çizgi • Gökkuşağı EQ",
+            isLight = false,
+            primaryHex = 0xFFF97316,
+            secondaryHex = 0xFF38BDF8,
+            backgroundHex = 0xFF06080C,
+            surfaceHex = 0xFF0F131A,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.HORIZON_BAR,
+            defaultFont = CockpitFont.CHAKRA_PETCH,
+            defaultIconShape = IconShapeStyle.CIRCLE,
+            defaultCornerRadius = 16,
+            defaultGlow = 0.40f,
+            defaultCardOpacity = 0.86f
+        ),
+        ThemePreset(
+            id = "circle_hub",
+            name = "Dairesel Portal (Circle)",
+            subtitle = "Yuvarlak harita • Analog saat • Arka araç",
+            isLight = false,
+            primaryHex = 0xFFEA580C,
+            secondaryHex = 0xFFEF4444,
+            backgroundHex = 0xFF040508,
+            surfaceHex = 0xFF121015,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.DUAL_CHRONO,
+            defaultFont = CockpitFont.INTER,
+            defaultIconShape = IconShapeStyle.CIRCLE,
+            defaultCornerRadius = 26,
+            defaultGlow = 0.45f,
+            defaultCardOpacity = 0.86f
+        ),
+        ThemePreset(
+            id = "butterfly_wing",
+            name = "Kelebek Kanat (Butterfly)",
+            subtitle = "Mavi geometrik kanat • Dairesel harita • Yol",
+            isLight = false,
+            primaryHex = 0xFF60A5FA,
+            secondaryHex = 0xFF38BDF8,
+            backgroundHex = 0xFF030712,
+            surfaceHex = 0xFF0C182C,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.SPORT_ARC,
+            defaultFont = CockpitFont.CHAKRA_PETCH,
+            defaultIconShape = IconShapeStyle.CIRCLE,
+            defaultCornerRadius = 22,
+            defaultGlow = 0.44f,
+            defaultCardOpacity = 0.84f
+        ),
+        ThemePreset(
+            id = "n6_panoramic",
+            name = "Panoramik Harita (N6)",
+            subtitle = "Geniş canlı harita • Kırmızı kontrol güvertesi",
+            isLight = false,
+            primaryHex = 0xFFDC2626,
+            secondaryHex = 0xFFFB7185,
+            backgroundHex = 0xFF0A0405,
+            surfaceHex = 0xFF1A0A0D,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.DIGITAL_MINIMAL,
+            defaultFont = CockpitFont.CHAKRA_PETCH,
+            defaultIconShape = IconShapeStyle.SQUIRCLE,
+            defaultCornerRadius = 16,
+            defaultGlow = 0.36f,
+            defaultCardOpacity = 0.88f
+        ),
+        ThemePreset(
+            id = "n7_slanted",
+            name = "Eğimli Yarış (N7)",
+            subtitle = "Kırmızı çerçeveli harita • Eğik hız kartı",
+            isLight = false,
+            primaryHex = 0xFFEF4444,
+            secondaryHex = 0xFFF8FAFC,
+            backgroundHex = 0xFF080506,
+            surfaceHex = 0xFF180C0E,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.HORIZON_BAR,
+            defaultFont = CockpitFont.ORBITRON,
+            defaultIconShape = IconShapeStyle.SHARP,
+            defaultCornerRadius = 12,
+            defaultGlow = 0.48f,
+            defaultCardOpacity = 0.86f
+        ),
+        ThemePreset(
+            id = "n2_binnacle",
+            name = "Çift Kanat (N2)",
+            subtitle = "Yeşil saat halkası • Kavisli harita & albüm",
+            isLight = false,
+            primaryHex = 0xFF22C55E,
+            secondaryHex = 0xFF10B981,
+            backgroundHex = 0xFF050A07,
+            surfaceHex = 0xFF0D1A12,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.SPORT_ARC,
+            defaultFont = CockpitFont.CHAKRA_PETCH,
+            defaultIconShape = IconShapeStyle.CIRCLE,
+            defaultCornerRadius = 22,
+            defaultGlow = 0.42f,
+            defaultCardOpacity = 0.86f
+        ),
+        ThemePreset(
+            id = "bento_split",
+            name = "Bento Panel (Pro)",
+            subtitle = "Sol geniş harita • Sağ telemetri & hız kartı",
+            isLight = false,
+            primaryHex = 0xFF8B5CF6,
+            secondaryHex = 0xFF38BDF8,
+            backgroundHex = 0xFF09090F,
+            surfaceHex = 0xFF151524,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.SPORT_ARC,
+            defaultFont = CockpitFont.INTER,
+            defaultIconShape = IconShapeStyle.SQUIRCLE,
+            defaultCornerRadius = 20,
+            defaultGlow = 0.30f,
+            defaultCardOpacity = 0.88f
+        ),
+        ThemePreset(
+            id = "card_trio",
+            name = "Üçlü Kart (Card)",
+            subtitle = "3 sütun modern kart • Orta canlı harita",
+            isLight = false,
+            primaryHex = 0xFF38BDF8,
+            secondaryHex = 0xFFE2E8F0,
+            backgroundHex = 0xFF070A10,
+            surfaceHex = 0xFF121822,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.DIGITAL_MINIMAL,
+            defaultFont = CockpitFont.INTER,
+            defaultIconShape = IconShapeStyle.SQUIRCLE,
+            defaultCornerRadius = 20,
+            defaultGlow = 0.25f,
+            defaultCardOpacity = 0.90f
+        ),
+        ThemePreset(
+            id = "line_stealth",
+            name = "Hayalet Çizgi (Line)",
+            subtitle = "Orta harita spot ışığı • Turkuaz keskin HUD",
+            isLight = false,
+            primaryHex = 0xFF06B6D4,
+            secondaryHex = 0xFF60A5FA,
+            backgroundHex = 0xFF03070D,
+            surfaceHex = 0xFF0A1624,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.HORIZON_BAR,
+            defaultFont = CockpitFont.ORBITRON,
+            defaultIconShape = IconShapeStyle.CIRCLE,
+            defaultCornerRadius = 18,
+            defaultGlow = 0.45f,
+            defaultCardOpacity = 0.84f
+        ),
+        ThemePreset(
+            id = "s1_orbit",
+            name = "Yörünge Komuta (S1)",
+            subtitle = "Kırmızı saat çevresi uygulama yörüngesi",
+            isLight = false,
+            primaryHex = 0xFFEF4444,
+            secondaryHex = 0xFFF97316,
+            backgroundHex = 0xFF050508,
+            surfaceHex = 0xFF140B0E,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.SPORT_ARC,
+            defaultFont = CockpitFont.CHAKRA_PETCH,
+            defaultIconShape = IconShapeStyle.CIRCLE,
+            defaultCornerRadius = 24,
+            defaultGlow = 0.46f,
+            defaultCardOpacity = 0.86f
+        ),
+        ThemePreset(
+            id = "v1_split_map",
+            name = "Çelik Bölünmüş (V1)",
+            subtitle = "Sol mavi hız yayı & kavisli ikon • Sağ harita",
+            isLight = false,
+            primaryHex = 0xFF3B82F6,
+            secondaryHex = 0xFF93C5FD,
+            backgroundHex = 0xFF060A12,
+            surfaceHex = 0xFF121C2D,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.SPORT_ARC,
+            defaultFont = CockpitFont.CHAKRA_PETCH,
+            defaultIconShape = IconShapeStyle.CIRCLE,
+            defaultCornerRadius = 22,
+            defaultGlow = 0.36f,
+            defaultCardOpacity = 0.88f
+        ),
+        ThemePreset(
+            id = "n4_matrix",
+            name = "Kırmızı Matris (N4)",
+            subtitle = "Kırmızı çerçeveli ızgara • Analog saat • EQ",
+            isLight = false,
+            primaryHex = 0xFFEF4444,
+            secondaryHex = 0xFFF87171,
+            backgroundHex = 0xFF050202,
+            surfaceHex = 0xFF120707,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.DIGITAL_MINIMAL,
+            defaultFont = CockpitFont.JETBRAINS_MONO,
+            defaultIconShape = IconShapeStyle.SHARP,
+            defaultCornerRadius = 10,
+            defaultGlow = 0.44f,
+            defaultCardOpacity = 0.90f
+        ),
+        ThemePreset(
+            id = "n3_armor",
+            name = "Zırhlı HUD (N3)",
+            subtitle = "Fırçalanmış metal • Sekizgen araç sahnesi",
+            isLight = false,
+            primaryHex = 0xFFDC2626,
+            secondaryHex = 0xFFCBD5E1,
+            backgroundHex = 0xFF0C0D10,
+            surfaceHex = 0xFF1C1E24,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.DUAL_CHRONO,
+            defaultFont = CockpitFont.CHAKRA_PETCH,
+            defaultIconShape = IconShapeStyle.SHARP,
+            defaultCornerRadius = 12,
+            defaultGlow = 0.38f,
+            defaultCardOpacity = 0.88f
+        ),
+        ThemePreset(
+            id = "n5_twin",
+            name = "Çift Kadran GT (N5)",
+            subtitle = "Sol analog hız • Orta araç • Sağ saat kadranı",
+            isLight = false,
+            primaryHex = 0xFF94A3B8,
+            secondaryHex = 0xFF38BDF8,
+            backgroundHex = 0xFF090B0E,
+            surfaceHex = 0xFF151920,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.DUAL_CHRONO,
+            defaultFont = CockpitFont.CHAKRA_PETCH,
+            defaultIconShape = IconShapeStyle.CIRCLE,
+            defaultCornerRadius = 22,
+            defaultGlow = 0.28f,
+            defaultCardOpacity = 0.88f
+        ),
+        ThemePreset(
+            id = "style3d_emerald",
+            name = "3D Zümrüt (3D Style)",
+            subtitle = "Yeşil perspektif ızgara • Döner albüm & saat",
+            isLight = false,
+            primaryHex = 0xFF10B981,
+            secondaryHex = 0xFF34D399,
+            backgroundHex = 0xFF030A07,
+            surfaceHex = 0xFF0B1F17,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.SPORT_ARC,
+            defaultFont = CockpitFont.ORBITRON,
+            defaultIconShape = IconShapeStyle.CIRCLE,
+            defaultCornerRadius = 24,
+            defaultGlow = 0.52f,
+            defaultCardOpacity = 0.84f
+        ),
+        ThemePreset(
+            id = "orbit_arc",
+            name = "Kırmızı Yay (Orbit)",
+            subtitle = "Yıldızlı kırmızı halka • Yelpaze uygulama listesi",
+            isLight = false,
+            primaryHex = 0xFFEF4444,
+            secondaryHex = 0xFFFCA5A5,
+            backgroundHex = 0xFF090204,
+            surfaceHex = 0xFF1A080C,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.SPORT_ARC,
+            defaultFont = CockpitFont.INTER,
+            defaultIconShape = IconShapeStyle.CIRCLE,
+            defaultCornerRadius = 24,
+            defaultGlow = 0.46f,
+            defaultCardOpacity = 0.85f
+        ),
+        ThemePreset(
+            id = "bigicon_turbine",
+            name = "Büyük Türbin (Big Icon)",
+            subtitle = "Turuncu krom büyük simgeler • Sürüş için ideal",
+            isLight = false,
+            primaryHex = 0xFFF97316,
+            secondaryHex = 0xFFFDE047,
+            backgroundHex = 0xFF090604,
+            surfaceHex = 0xFF1A120C,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.DIGITAL_MINIMAL,
+            defaultFont = CockpitFont.CHAKRA_PETCH,
+            defaultIconShape = IconShapeStyle.CIRCLE,
+            defaultCornerRadius = 26,
+            defaultGlow = 0.45f,
+            defaultCardOpacity = 0.86f
+        ),
+        ThemePreset(
+            id = "s4_twinwing",
+            name = "Mavi İkili Kanat (S4)",
+            subtitle = "Lacivert krom saat • Sol liste • Sağ telemetri",
+            isLight = false,
+            primaryHex = 0xFF3B82F6,
+            secondaryHex = 0xFF93C5FD,
+            backgroundHex = 0xFF040812,
+            surfaceHex = 0xFF0D172B,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.SPORT_ARC,
+            defaultFont = CockpitFont.INTER,
+            defaultIconShape = IconShapeStyle.CIRCLE,
+            defaultCornerRadius = 24,
+            defaultGlow = 0.34f,
+            defaultCardOpacity = 0.88f
+        ),
+        ThemePreset(
+            id = "classic_obsidian",
+            name = "Klasik Obsidyen (Classic)",
+            subtitle = "Üçlü dairesel gösterge • Saat, hız & albüm",
+            isLight = false,
+            primaryHex = 0xFFCBD5E1,
+            secondaryHex = 0xFF38BDF8,
+            backgroundHex = 0xFF050608,
+            surfaceHex = 0xFF111419,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.DUAL_CHRONO,
+            defaultFont = CockpitFont.CHAKRA_PETCH,
+            defaultIconShape = IconShapeStyle.CIRCLE,
+            defaultCornerRadius = 24,
+            defaultGlow = 0.24f,
+            defaultCardOpacity = 0.90f
+        ),
+        ThemePreset(
+            id = "flexure_lime",
+            name = "Neon Dalga (Flexure)",
+            subtitle = "Parlak lime yeşil kadran • Kavisli dalga EQ",
+            isLight = false,
+            primaryHex = 0xFF84CC16,
+            secondaryHex = 0xFF22C55E,
+            backgroundHex = 0xFF040802,
+            surfaceHex = 0xFF101C08,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.SPORT_ARC,
+            defaultFont = CockpitFont.ORBITRON,
+            defaultIconShape = IconShapeStyle.CIRCLE,
+            defaultCornerRadius = 22,
+            defaultGlow = 0.56f,
+            defaultCardOpacity = 0.84f
+        ),
+        ThemePreset(
+            id = "glass3d_chrome",
+            name = "3D Krom Cam (3D Glass)",
+            subtitle = "Fırçalanmış gümüş kanat • 3+3 cam kısayol",
+            isLight = false,
+            primaryHex = 0xFFE2E8F0,
+            secondaryHex = 0xFF38BDF8,
+            backgroundHex = 0xFF0C0F14,
+            surfaceHex = 0xFF1C222C,
+            wallpaperId = WALLPAPER_NONE,
+            defaultGauge = GaugeStyle.DIGITAL_MINIMAL,
+            defaultFont = CockpitFont.INTER,
+            defaultIconShape = IconShapeStyle.SQUIRCLE,
+            defaultCornerRadius = 20,
+            defaultGlow = 0.30f,
+            defaultCardOpacity = 0.86f
         )
     )
+
+    enum class ThemeCategory(val label: String, val badge: String, val description: String) {
+        FOCUS("Odak", "ODAK", "Dikkat dağıtmayan sade sürüş (dock ve üst müzik çubuğu gizli)"),
+        MAP("Canlı Harita", "HARİTA", "Wi-Fi / BT / USB / Hücresel destekli aktif canlı harita"),
+        DIGITAL("Dijital", "DİJİTAL", "OLED çift kanat kokpitler ve geniş ekran telemetri HUD"),
+        ANALOG("Analog", "ANALOG", "İbreli hız & saat kadranları, klasik ve lüks göstergeler"),
+        SPORT_RETRO("Yarış & Retro", "SPOR", "WRC LED vites şeridi, 80'ler neon ızgara ve kırmızı matris"),
+        LAUNCHER_3D("3D & Metalik", "3D", "Fırçalanmış krom, neon dalga, zırhlı HUD ve iri sürüş simgeleri"),
+        MODULAR("Kartlı Kokpit", "MODÜLER", "Özelleştirilebilir widget ızgarası, duvar kağıdı ve gündüz modları")
+    }
 
     data class ThemeFamily(
         val id: String,
         val title: String,
         val subtitle: String,
         val badge: String? = null,
+        val category: ThemeCategory = ThemeCategory.MODULAR,
         val presets: List<ThemePreset>
     )
+
+    fun categoryForPresetId(id: String): ThemeCategory = when {
+        id.startsWith("zen_") -> ThemeCategory.FOCUS
+        id.startsWith("glass2_") || id.startsWith("s5_") || id.startsWith("circle_") ||
+            id.startsWith("butterfly_") || id.startsWith("n6_") || id.startsWith("n7_") ||
+            id.startsWith("n2_") || id.startsWith("bento_") || id.startsWith("card_") ||
+            id.startsWith("line_") || id.startsWith("s1_") || id.startsWith("v1_") -> ThemeCategory.MAP
+        id == "digital_cluster" || id.startsWith("cluster_") ||
+            id == "digital_hud" || id.startsWith("hud_") -> ThemeCategory.DIGITAL
+        id.startsWith("analog_") || id.startsWith("n5_") ||
+            id.startsWith("classic_obsidian") || id.startsWith("s4_") -> ThemeCategory.ANALOG
+        id.startsWith("rally_") || id.startsWith("synth_") ||
+            id.startsWith("n4_") -> ThemeCategory.SPORT_RETRO
+        id.startsWith("n3_") || id.startsWith("style3d_") ||
+            id.startsWith("orbit_") || id.startsWith("bigicon_") ||
+            id.startsWith("flexure_") || id.startsWith("glass3d_") -> ThemeCategory.LAUNCHER_3D
+        else -> ThemeCategory.MODULAR
+    }
 
     fun groupIntoFamilies(all: List<ThemePreset>): List<ThemeFamily> {
         val byId = all.associateBy { it.id }
@@ -860,63 +1265,131 @@ object BuiltInCatalog {
 
         val families = mutableListOf<ThemeFamily>()
         val used = mutableSetOf<String>()
-        fun addFamily(id: String, title: String, subtitle: String, badge: String? = null, items: List<ThemePreset>) {
+        fun addFamily(
+            id: String,
+            title: String,
+            subtitle: String,
+            badge: String?,
+            category: ThemeCategory,
+            items: List<ThemePreset>
+        ) {
             if (items.isNotEmpty()) {
-                families.add(ThemeFamily(id, title, subtitle, badge, items))
+                families.add(ThemeFamily(id, title, subtitle, badge, category, items))
                 items.forEach { used.add(it.id) }
             }
         }
 
         addFamily(
-            id = "family_zen",
-            title = "Minimal Zen",
-            subtitle = "Sade tablet kokpit • Canlı ekolayzır • Yay hız",
-            badge = "YENİ",
+            id = "family_focus",
+            title = "Odak Temaları",
+            subtitle = "Sade sürüş • Yay hız & ekolayzır (dock gizli)",
+            badge = "ODAK",
+            category = ThemeCategory.FOCUS,
             items = pick("zen_minimal", "zen_daylight", "zen_emerald")
         )
         addFamily(
-            id = "family_synth",
-            title = "Retro Synthwave",
-            subtitle = "Hareketli neon ufuk ızgarası • 80'ler retro hız",
-            badge = "YENİ",
-            items = pick("synth_violet", "synth_amber_crt")
+            id = "family_map",
+            title = "Canlı Haritalı Temalar",
+            subtitle = "Aktif harita • Wi-Fi / BT / USB / Hücresel",
+            badge = "HARİTA",
+            category = ThemeCategory.MAP,
+            items = pick(
+                "glass2_dark",
+                "s5_angled",
+                "circle_hub",
+                "butterfly_wing",
+                "n6_panoramic",
+                "n7_slanted",
+                "n2_binnacle",
+                "bento_split",
+                "card_trio",
+                "line_stealth",
+                "s1_orbit",
+                "v1_split_map"
+            )
         )
         addFamily(
-            id = "family_rally",
-            title = "Ralli Krono",
-            subtitle = "WRC LED uyarı şeridi • Süre / mesafe blokları",
-            badge = "YENİ",
-            items = pick("rally_chrono", "rally_cobalt", "rally_stealth")
-        )
-        addFamily(
-            id = "family_cluster",
-            title = "Dijital Kokpit",
-            subtitle = "OLED çift kanat • Logo veya 2 satır yazı",
-            items = pick("digital_cluster", "cluster_sport_red", "cluster_ice_blue", "cluster_gold_luxe")
+            id = "family_digital",
+            title = "Dijital Kokpit & HUD",
+            subtitle = "OLED çift kanat kadran ve geniş ekran dijital HUD",
+            badge = "DİJİTAL",
+            category = ThemeCategory.DIGITAL,
+            items = pick(
+                "digital_cluster",
+                "cluster_sport_red",
+                "cluster_ice_blue",
+                "cluster_gold_luxe",
+                "digital_hud",
+                "hud_emerald_ev",
+                "hud_amber_stealth",
+                "hud_crimson_track"
+            )
         )
         addFamily(
             id = "family_analog",
-            title = "Analog Kadran",
-            subtitle = "İbreli hız kadranı • OBD bağlıysa çift ibre",
-            items = pick("analog_twin", "analog_gt_blue", "analog_classic_gold", "analog_emerald")
+            title = "Analog & Klasik Kadran",
+            subtitle = "İbreli hız & saat kadranları, lüks göstergeler",
+            badge = "ANALOG",
+            category = ThemeCategory.ANALOG,
+            items = pick(
+                "analog_twin",
+                "analog_gt_blue",
+                "analog_classic_gold",
+                "analog_emerald",
+                "n5_twin",
+                "classic_obsidian",
+                "s4_twinwing"
+            )
         )
         addFamily(
-            id = "family_hud",
-            title = "Spor Dijital HUD",
-            subtitle = "Geniş ekran telemetri ve büyük hız HUD",
-            items = pick("digital_hud", "hud_emerald_ev", "hud_amber_stealth", "hud_crimson_track")
+            id = "family_sport_retro",
+            title = "Yarış, Ralli & Retro",
+            subtitle = "WRC LED vites şeridi, synthwave ızgara & matris",
+            badge = "SPOR",
+            category = ThemeCategory.SPORT_RETRO,
+            items = pick(
+                "rally_chrono",
+                "rally_cobalt",
+                "rally_stealth",
+                "synth_violet",
+                "synth_amber_crt",
+                "n4_matrix"
+            )
+        )
+        addFamily(
+            id = "family_3d_launcher",
+            title = "Metalik, 3D & Büyük Simge",
+            subtitle = "Krom paneller, neon dalga, zırhlı HUD & iri podlar",
+            badge = "3D",
+            category = ThemeCategory.LAUNCHER_3D,
+            items = pick(
+                "n3_armor",
+                "style3d_emerald",
+                "orbit_arc",
+                "bigicon_turbine",
+                "flexure_lime",
+                "glass3d_chrome"
+            )
         )
         addFamily(
             id = "family_modular",
-            title = "Klasik Kokpit Kartları",
-            subtitle = "Özelleştirilebilir widget ızgarası ve ana panel",
-            items = pick("night_drive", "clean_daylight", "arctic_frost", "rs_crimson", "desert_copper", "british_racing")
-        )
-        addFamily(
-            id = "family_neon_gt",
-            title = "Neon, Karbon & GT",
-            subtitle = "Özel duvar kağıtlı spor & fütüristik kartlar",
-            items = pick("cyber_cockpit", "tokyo_midnight", "carbon_sport", "aurora_oled", "classic_gt")
+            title = "Klasik Kart & Modüler Kokpit",
+            subtitle = "Özelleştirilebilir widget ızgarası & duvar kağıtları",
+            badge = "MODÜLER",
+            category = ThemeCategory.MODULAR,
+            items = pick(
+                "night_drive",
+                "clean_daylight",
+                "arctic_frost",
+                "rs_crimson",
+                "desert_copper",
+                "british_racing",
+                "cyber_cockpit",
+                "tokyo_midnight",
+                "carbon_sport",
+                "aurora_oled",
+                "classic_gt"
+            )
         )
 
         val remaining = all.filter { it.id !in used }
@@ -925,6 +1398,8 @@ object BuiltInCatalog {
                 id = "family_imported",
                 title = "Ek Paket Temaları",
                 subtitle = "İçe aktarılan veya çevrimiçi eklenen temalar",
+                badge = "EK",
+                category = ThemeCategory.MODULAR,
                 items = remaining
             )
         }
@@ -977,6 +1452,7 @@ data class CockpitConfig(
     val widgetOrder: List<WidgetId> = listOf(
         WidgetId.CLOCK,
         WidgetId.SPEED,
+        WidgetId.MAP,
         WidgetId.MEDIA,
         WidgetId.SHORTCUTS,
         WidgetId.COMPASS,
@@ -987,6 +1463,7 @@ data class CockpitConfig(
     val enabledWidgets: Set<WidgetId> = setOf(
         WidgetId.CLOCK,
         WidgetId.SPEED,
+        WidgetId.MAP,
         WidgetId.MEDIA,
         WidgetId.SHORTCUTS,
         WidgetId.COMPASS
@@ -1039,6 +1516,8 @@ data class CockpitConfig(
     val screensaverShowMusicInfo: Boolean = true,
     val defaultMusicAppPackage: String = "",
     val defaultMusicAppLabel: String = "",
+    val defaultMapAppPackage: String = "",
+    val defaultMapAppLabel: String = "",
     val nightDimmer: Float = 0f,
     val gpsSpeedEnabled: Boolean = false,
     val previewSpeedMode: Boolean = false,
@@ -1201,6 +1680,8 @@ data class CockpitConfig(
         put("screensaverShowMusicInfo", screensaverShowMusicInfo)
         put("defaultMusicAppPackage", defaultMusicAppPackage)
         put("defaultMusicAppLabel", defaultMusicAppLabel)
+        put("defaultMapAppPackage", defaultMapAppPackage)
+        put("defaultMapAppLabel", defaultMapAppLabel)
         put("nightDimmer", nightDimmer.toDouble())
         put("gpsSpeedEnabled", gpsSpeedEnabled)
         put("previewSpeedMode", previewSpeedMode)
@@ -1373,6 +1854,8 @@ data class CockpitConfig(
                 screensaverShowMusicInfo = json.optBoolean("screensaverShowMusicInfo", base.screensaverShowMusicInfo),
                 defaultMusicAppPackage = json.optString("defaultMusicAppPackage", base.defaultMusicAppPackage),
                 defaultMusicAppLabel = json.optString("defaultMusicAppLabel", base.defaultMusicAppLabel).take(40),
+                defaultMapAppPackage = json.optString("defaultMapAppPackage", base.defaultMapAppPackage),
+                defaultMapAppLabel = json.optString("defaultMapAppLabel", base.defaultMapAppLabel).take(40),
                 nightDimmer = json.optDouble("nightDimmer", base.nightDimmer.toDouble()).toFloat().coerceIn(0f, 0.7f),
                 gpsSpeedEnabled = json.optBoolean("gpsSpeedEnabled", base.gpsSpeedEnabled),
                 previewSpeedMode = json.optBoolean("previewSpeedMode", base.previewSpeedMode),
