@@ -295,7 +295,7 @@ fun ZenMinimalDashboard(
                                     limitKmh = limitKmh,
                                     roadLabel = roadLabel,
                                     isOverspeed = isOverspeed,
-                                    sizeDp = 56.dp
+                                    sizeDp = 74.dp
                                 )
                             }
                             Surface(
@@ -686,7 +686,7 @@ fun RetroSynthDashboard(
                         limitKmh = limitKmh,
                         roadLabel = roadLabel,
                         isOverspeed = isOverspeed,
-                        sizeDp = 78.dp
+                        sizeDp = 98.dp
                     )
                 }
             }
@@ -973,7 +973,7 @@ fun RallyChronoDashboard(
                             limitKmh = limitKmh,
                             roadLabel = roadLabel,
                             isOverspeed = isOverspeed,
-                            sizeDp = 76.dp
+                            sizeDp = 96.dp
                         )
                         Spacer(Modifier.height(6.dp))
                         IconButton(onClick = onResetTrip) {

@@ -385,7 +385,7 @@ fun DigitalClusterDashboard(
                         limitKmh = effectiveLimitKmh,
                         roadLabel = "",
                         isOverspeed = isOverspeed,
-                        sizeDp = if (isWide) 42.dp else 34.dp
+                        sizeDp = if (isWide) 56.dp else 44.dp
                     )
                 }
             }

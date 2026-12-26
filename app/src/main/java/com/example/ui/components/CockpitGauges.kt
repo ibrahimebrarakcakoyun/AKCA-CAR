@@ -308,7 +308,7 @@ fun SpeedGaugeWidget(
                             limitKmh = effectiveLimitKmh,
                             roadLabel = "",
                             isOverspeed = isOverspeed,
-                            sizeDp = 36.dp
+                            sizeDp = 48.dp
                         )
                     }
                 }

@@ -1356,16 +1356,14 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }
             }
-            // Optional sound beep on overspeed (rate-limited every 6s)
-            if (cfg.speedLimitEnabled && cfg.speedLimitSoundAlert && telemetry.hasFix) {
+            // Loud, clear automotive overspeed chime (rate-limited every 7s)
+            val hasSpeedAlertSource = telemetry.hasFix || cfg.previewSpeedMode || _uiState.value.obdTelemetry.isConnected
+            if (cfg.speedLimitEnabled && cfg.speedLimitSoundAlert && hasSpeedAlertSource) {
                 val limit = _uiState.value.roadSpeedLimit.limitKmh.takeIf { it > 0 } ?: cfg.speedLimitFallbackKmh
                 val nowMs = SystemClock.elapsedRealtime()
-                if (currentKmh > limit + cfg.speedLimitToleranceKmh && nowMs - lastSpeedWarningElapsedMs > 6000L) {
+                if (currentKmh > limit + cfg.speedLimitToleranceKmh && nowMs - lastSpeedWarningElapsedMs > 7000L) {
                     lastSpeedWarningElapsedMs = nowMs
-                    runCatching {
-                        val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 60)
-                        tg.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 220)
-                    }
+                    com.example.system.OverspeedAlertAudio.play(getApplication())
                 }
             }
         }

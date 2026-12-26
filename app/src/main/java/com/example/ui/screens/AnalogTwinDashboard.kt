@@ -243,7 +243,7 @@ fun AnalogTwinDashboard(
                                 limitKmh = effectiveLimitKmh,
                                 roadLabel = signRoadLabel,
                                 isOverspeed = isOverspeed,
-                                sizeDp = if (isWide) 78.dp else 62.dp
+                                sizeDp = if (isWide) 98.dp else 76.dp
                             )
                         }
                     }
@@ -597,7 +597,7 @@ fun DigitalHudDashboard(
                         limitKmh = effectiveLimitKmh,
                         roadLabel = signRoadLabel,
                         isOverspeed = isOverspeed,
-                        sizeDp = 82.dp
+                        sizeDp = 104.dp
                     )
                 }
 

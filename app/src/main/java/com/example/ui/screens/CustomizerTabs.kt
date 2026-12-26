@@ -1535,9 +1535,19 @@ fun SpeedAndSafetyTab(
                 }
                 SwitchRow(
                     label = "Sesli Aşırı Hız İkazı",
+                    subtitle = "Müzik sesini kısarak alarm kanalından güçlü uyarı çalar",
                     checked = cfg.speedLimitSoundAlert,
                     onCheckedChange = { on -> onMutate { it.copy(speedLimitSoundAlert = on) } }
                 )
+                val alertContext = LocalContext.current
+                OutlinedButton(
+                    onClick = { com.example.system.OverspeedAlertAudio.play(alertContext) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("test_overspeed_sound_button")
+                ) {
+                    Text("Uyarı Sesini Test Et")
+                }
             }
     }
 }

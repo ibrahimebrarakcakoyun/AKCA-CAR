@@ -1352,7 +1352,7 @@ private fun HeroStagePanel(
                                 limitKmh = effectiveLimitKmh,
                                 roadLabel = "",
                                 isOverspeed = isOverspeed,
-                                sizeDp = if (isLargeHero) 48.dp else 38.dp
+                                sizeDp = if (isLargeHero) 62.dp else 48.dp
                             )
                         }
                         Surface(
@@ -1733,7 +1733,7 @@ private fun FocusDrivingStage(
                     limitKmh = effectiveLimitKmh,
                     roadLabel = signRoadLabel,
                     isOverspeed = isOverspeed,
-                    sizeDp = 78.dp
+                    sizeDp = 100.dp
                 )
             }
         }

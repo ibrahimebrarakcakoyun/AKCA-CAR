@@ -80,10 +80,10 @@ fun SpeedLimitSignBadge(
     limitKmh: Int,
     roadLabel: String,
     isOverspeed: Boolean,
-    sizeDp: Dp = 68.dp
+    sizeDp: Dp = 84.dp
 ) {
-    val borderWidth = (sizeDp * 0.12f).coerceIn(4.dp, 10.dp)
-    val fontSizeSp = (sizeDp.value * 0.36f).coerceIn(13f, 34f).sp
+    val borderWidth = (sizeDp * 0.125f).coerceIn(4.5.dp, 12.dp)
+    val fontSizeSp = (sizeDp.value * 0.40f).coerceIn(15f, 44f).sp
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
@@ -106,14 +106,15 @@ fun SpeedLimitSignBadge(
             Spacer(modifier = Modifier.size(3.dp))
             Surface(
                 shape = RoundedCornerShape(50),
-                color = Color.Black.copy(alpha = 0.78f),
-                border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f))
+                color = Color.Black.copy(alpha = 0.82f),
+                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.24f))
             ) {
                 Text(
                     text = roadLabel,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = (sizeDp.value * 0.13f).coerceIn(8f, 11f).sp,
-                        letterSpacing = 0.5.sp
+                        fontSize = (sizeDp.value * 0.135f).coerceIn(9f, 12f).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.4.sp
                     ),
                     color = Color.White,
                     maxLines = 1,

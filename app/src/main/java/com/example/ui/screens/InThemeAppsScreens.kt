@@ -371,7 +371,7 @@ fun NavCompassScreen(
                                     limitKmh = activeLimit,
                                     roadLabel = telemetry.roadLabel,
                                     isOverspeed = isOverspeed,
-                                    sizeDp = 64.dp
+                                    sizeDp = 82.dp
                                 )
                             }
                         }
